@@ -1,0 +1,1768 @@
+# -*- coding: utf-8 -*-
+"""
+Moodle Homework (BGU) - a small desktop app.
+
+It signs in to moodle.bgu.ac.il with your own username and password, finds the
+homework and worksheets in every course you are enrolled in, and shows them in a
+window: for submission or practice, due date, status, and a "done" tick.
+Done items go to the bottom of the list.
+
+Optional: it can also send the list to a Google Sheet that has the matching
+Apps Script (Code.gs) deployed as a web app.
+
+Run with no arguments to open the window. "--sync" syncs without a window
+(used by the automatic sync every 3 hours). "--widget" opens the small desktop
+widget with the nearest tasks.
+
+Opening a task: the app signs in to Moodle the normal way (the web sign-in
+form) and hands that session to a Chrome window kept just for this app, so the
+task page opens already signed in.
+
+Your password and the sheet's connection key are kept in Windows Credential
+Manager (keyring). Everything else is in %APPDATA%\\MoodleHomework.
+"""
+import argparse
+import html
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import requests
+
+try:
+    import keyring
+except ImportError:
+    keyring = None
+
+APP = "MoodleHomework"
+VERSION = "2.1.2"
+BASE_URL = "https://moodle.bgu.ac.il/moodle"
+KEYRING_SERVICE = "moodle-homework-app"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) moodle-homework-app"
+TIMEOUT = 40
+DATA_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP)
+
+
+def package_family():
+    """The package family name when the app runs from its Microsoft Store (MSIX) package, otherwise ''."""
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes
+        k = ctypes.windll.kernel32
+        n = ctypes.c_uint32(0)
+        if k.GetCurrentPackageFamilyName(ctypes.byref(n), None) != 122:     # 122: buffer too small, so we are packaged
+            return ""
+        buf = ctypes.create_unicode_buffer(n.value + 1)
+        if k.GetCurrentPackageFamilyName(ctypes.byref(n), buf) != 0:
+            return ""
+        return buf.value
+    except Exception:
+        return ""
+
+
+PACKAGE = package_family()
+if PACKAGE:
+    # Inside a package, new files under AppData are redirected to a private copy that Chrome (started by us,
+    # outside the package) would not see. The package's own LocalCache folder is the same for everyone.
+    DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Packages", PACKAGE,
+                            "LocalCache", APP)
+TASK_NAME = "Moodle Homework sync"
+
+# ---------- homework detection (same rules as the sheet) ----------
+HW_KEYWORDS = ['שיעורי בית', 'שעורי בית', 'ש"ב', 'ש.ב', 'תרגיל בית', 'תרגילי בית', 'תרגיל', 'גיליון', 'גליון',
+               'דף עבודה', 'דפי עבודה', 'דף תרגיל', 'מטלה', 'מטלת', 'homework', 'hw', 'worksheet', 'assignment',
+               'problem set', 'exercise', 'ex.', 'sheet', 'תרגול עצמי', 'תרגיל עצמי', 'בוחן', 'בחן', 'quiz']
+# Moodle activities that are always a task for the student (an online quiz, a submission, ...)
+ACTIVITY_TYPES = {"assign", "quiz", "workshop", "lesson", "h5pactivity", "hvp", "scorm"}
+FILE_TYPES = {"resource", "folder", "url", "page"}
+HW_MODTYPES = ACTIVITY_TYPES | FILE_TYPES
+SUBMIT_TYPES = {"assign", "quiz", "workshop"}
+SOLUTION_WORDS = ['פתרון', 'פתרונות', 'solution', 'solutions']
+NOT_HW_WORDS = ['תרגול', 'הרצאה', 'סילבוס', 'מבחן', 'בחינה', 'lecture', 'syllabus']
+STRONG_HW_WORDS = ['שיעורי בית', 'תרגיל בית', 'homework', 'hw', 'תרגול עצמי', 'תרגיל עצמי', 'בוחן', 'quiz']
+MODTYPE_HE = {"assign": "מטלת הגשה", "quiz": "בוחן ממוחשב", "workshop": "הערכת עמיתים", "lesson": "שיעור אינטראקטיבי",
+              "h5pactivity": "פעילות אינטראקטיבית", "hvp": "פעילות אינטראקטיבית", "scorm": "יחידת לימוד",
+              "resource": "קובץ", "folder": "תיקייה", "url": "קישור", "page": "דף"}
+
+
+def has_word(text, words):
+    t = " " + str(text or "").lower() + " "
+    for w in words:
+        w = w.lower()
+        if re.fullmatch(r"[a-z.]+", w):
+            if re.search(r"(^|[^a-z])" + re.escape(w) + r"(?![a-z])", t):
+                return True
+        elif w in t:
+            return True
+    return False
+
+
+def is_homework(it):
+    if it["modname"] not in HW_MODTYPES:
+        return False
+    if it["modname"] in ACTIVITY_TYPES:
+        return True
+    if has_word(it["name"], SOLUTION_WORDS):
+        return False
+    if has_word(it["name"], NOT_HW_WORDS) and not has_word(it["name"], STRONG_HW_WORDS):
+        return False
+    return has_word(it["name"], HW_KEYWORDS) or has_word(it.get("section"), HW_KEYWORDS)
+
+
+def is_submit(it, course_modes):
+    mode = course_modes.get(it["course"], "auto")
+    if mode == "submit":
+        return True
+    if mode == "practice":
+        return False
+    return it["modname"] in SUBMIT_TYPES  # auto: an activity done or handed in on Moodle
+
+
+# ---------- files ----------
+def path(name):
+    os.makedirs(DATA_DIR, exist_ok=True)
+    return os.path.join(DATA_DIR, name)
+
+
+def read_json(name, default):
+    for i in range(4):
+        try:
+            with open(path(name), encoding="utf-8") as f:
+                return json.load(f)
+        except FileNotFoundError:
+            return default
+        except (OSError, ValueError):
+            time.sleep(0.05)        # another process may be writing it this very moment
+    return default
+
+
+WRITE_LOCK = threading.RLock()
+WRITE_N = [0]
+
+
+def write_json(name, obj):
+    """Writes a data file safely. On Windows another process (the widget, the window, an antivirus scan,
+    OneDrive) can hold the file for a moment, and replacing it then fails with 'Access is denied'.
+    So: a unique temp file, retries for a few seconds, and as a last resort a direct write."""
+    data = json.dumps(obj, ensure_ascii=False, indent=1)
+    target = path(name)
+    with WRITE_LOCK:
+        WRITE_N[0] += 1
+        tmp = path("%s.%d-%d-%d.tmp" % (name, os.getpid(), threading.get_ident() % 100000, WRITE_N[0]))
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(data)
+            for i in range(30):
+                try:
+                    if os.path.exists(target) and not os.access(target, os.W_OK):
+                        os.chmod(target, 0o666)     # a read-only flag on the file blocks replacing it
+                    os.replace(tmp, target)
+                    return
+                except PermissionError:
+                    time.sleep(0.05 + i * 0.01)
+            with open(target, "w", encoding="utf-8") as f:   # last resort: overwrite in place
+                f.write(data)
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def clean_temp_files():
+    try:
+        for f in os.listdir(DATA_DIR):
+            if f.endswith(".tmp") and time.time() - os.path.getmtime(os.path.join(DATA_DIR, f)) > 60:
+                os.remove(os.path.join(DATA_DIR, f))
+    except OSError:
+        pass
+
+
+def log(msg):
+    line = time.strftime("%Y-%m-%d %H:%M:%S ") + msg
+    try:
+        with open(path("app.log"), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+    if sys.stdout:
+        try:
+            print(line, flush=True)
+        except Exception:
+            pass
+
+
+WIDGET_DEFAULTS = {"count": 6, "scale": 100, "width": 330, "on_top": False, "only_submit": False,
+                   "autostart": False, "fill": True, "courses": [], "simple": False}
+
+
+def default_settings():
+    return {"username": "", "course_modes": {}, "sheet_url": "", "auto_sync": False,
+            "theme": "glass", "mode": "auto", "chrome_login": True,
+            "widget": dict(WIDGET_DEFAULTS), "widget_geom": {}}
+
+
+def load_settings():
+    s = default_settings()
+    s.update(read_json("settings.json", {}))
+    w = dict(WIDGET_DEFAULTS)
+    w.update(s.get("widget") or {})
+    s["widget"] = w
+    return s
+
+
+def load_state():
+    st = read_json("state.json", {})
+    for k, v in (("items", {}), ("courses", []), ("last_sync", 0), ("last_result", ""), ("last_ok", None),
+                 ("pending_done", {}), ("manual", {}), ("widget_pins", {})):
+        st.setdefault(k, v)
+    return st
+
+
+STATE_LOCK = threading.RLock()
+
+
+# ---------- secrets ----------
+def secret_get(name):
+    if keyring is None:
+        return None
+    try:
+        return keyring.get_password(KEYRING_SERVICE, name)
+    except Exception:
+        return None
+
+
+def secret_set(name, value):
+    if keyring is None:
+        raise RuntimeError("keyring is not available")
+    if value:
+        keyring.set_password(KEYRING_SERVICE, name, value)
+    else:
+        try:
+            keyring.delete_password(KEYRING_SERVICE, name)
+        except Exception:
+            pass
+
+
+# ---------- Moodle ----------
+class LoginError(Exception):
+    pass
+
+
+class Moodle:
+    def __init__(self, base):
+        self.base = base.rstrip("/")
+        self.s = requests.Session()
+        self.s.headers["User-Agent"] = UA
+        self.token = self.sesskey = self.mode = None
+
+    def login(self, user, pw):
+        try:
+            self._login_token(user, pw)
+            self.mode = "token"
+            return
+        except LoginError:
+            pass
+        self._login_form(user, pw)
+        self.mode = "web"
+
+    def _login_token(self, user, pw):
+        r = self.s.post(self.base + "/login/token.php",
+                        data={"username": user, "password": pw, "service": "moodle_mobile_app"}, timeout=TIMEOUT)
+        try:
+            j = r.json()
+        except ValueError:
+            raise LoginError("HTTP %s" % r.status_code)
+        if "token" in j:
+            self.token = j["token"]
+            return
+        raise LoginError(str(j.get("errorcode")))
+
+    def _login_form(self, user, pw):
+        r = self.s.get(self.base + "/login/index.php", timeout=TIMEOUT)
+        m = re.search(r'name="logintoken"\s+value="([^"]+)"', r.text)
+        data = {"username": user, "password": pw, "anchor": ""}
+        if m:
+            data["logintoken"] = m.group(1)
+        r = self.s.post(self.base + "/login/index.php", data=data, timeout=TIMEOUT)
+        m = re.search(r'"sesskey":"([^"]+)"', r.text)
+        if "/login/index.php" in r.url or not m:
+            raise LoginError("wrong username or password, or Moodle refused the sign-in")
+        self.sesskey = m.group(1)
+
+    def call(self, fn, **args):
+        if self.mode == "token":
+            params = {"wstoken": self.token, "wsfunction": fn, "moodlewsrestformat": "json"}
+            params.update(flatten(args))
+            j = self.s.post(self.base + "/webservice/rest/server.php", data=params, timeout=TIMEOUT).json()
+            if isinstance(j, dict) and j.get("exception"):
+                raise RuntimeError("%s" % j.get("errorcode"))
+            return j
+        j = self.s.post(self.base + "/lib/ajax/service.php", params={"sesskey": self.sesskey, "info": fn},
+                        json=[{"index": 0, "methodname": fn, "args": args}], timeout=TIMEOUT).json()
+        if isinstance(j, dict):
+            raise RuntimeError("Moodle error")
+        if j[0].get("error"):
+            raise RuntimeError("%s" % (j[0].get("exception") or {}).get("errorcode"))
+        return j[0]["data"]
+
+    def page(self, p):
+        r = self.s.get(self.base + p, timeout=TIMEOUT)
+        if not r.encoding or r.encoding.lower() == "iso-8859-1":
+            r.encoding = "utf-8"
+        return r.text
+
+
+def flatten(d, prefix=""):
+    out = {}
+    for k, v in d.items():
+        key = "%s[%s]" % (prefix, k) if prefix else str(k)
+        if isinstance(v, dict):
+            out.update(flatten(v, key))
+        elif isinstance(v, (list, tuple)):
+            out.update(flatten({str(i): x for i, x in enumerate(v)}, key))
+        elif isinstance(v, bool):
+            out[key] = int(v)
+        elif v is not None:
+            out[key] = v
+    return out
+
+
+def text(s):
+    return html.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
+
+
+def get_courses(m):
+    """Courses in progress, plus courses whose dates Moodle got wrong (no end date, ended in the last
+    3 weeks, or starting within 2 weeks), so a current course is not left out."""
+    d = m.call("core_course_get_enrolled_courses_by_timeline_classification",
+               classification="inprogress", limit=0, offset=0)
+    found = list(d.get("courses", []))
+    try:
+        now = int(time.time())
+        extra = m.call("core_course_get_enrolled_courses_by_timeline_classification",
+                       classification="all", limit=0, offset=0).get("courses", [])
+        for c in extra:
+            start, end = int(c.get("startdate") or 0), int(c.get("enddate") or 0)
+            if start <= now + 14 * 86400 and (not end or end >= now - 21 * 86400):
+                found.append(c)
+    except Exception:
+        pass
+    out, seen = [], set()
+    for c in found:
+        if c["id"] in seen:
+            continue
+        seen.add(c["id"])
+        out.append({"id": c["id"], "name": text(c.get("fullname") or c.get("shortname") or str(c["id"]))})
+    return out
+
+
+def get_events(m):
+    """Open to-do events from the Moodle timeline (assignments, quizzes, ...): {cmid: event}."""
+    now = int(time.time())
+    out, after = {}, 0
+    for _ in range(10):
+        args = dict(timesortfrom=now - 30 * 86400, timesortto=now + 180 * 86400, limitnum=50)
+        if after:
+            args["aftereventid"] = after
+        evs = m.call("core_calendar_get_action_events_by_timesort", **args).get("events", [])
+        for e in evs:
+            cm = re.search(r"[?&]id=(\d+)", e.get("url") or "")
+            if cm and e.get("modulename") in ACTIVITY_TYPES and cm.group(1) not in out:
+                out[cm.group(1)] = {"overdue": bool(e.get("overdue")), "timesort": int(e.get("timesort") or 0),
+                                    "modname": e.get("modulename"), "name": text(e.get("activityname") or e.get("name")),
+                                    "course": text((e.get("course") or {}).get("fullname")),
+                                    "url": e.get("url") or ""}
+        if len(evs) < 50:
+            break
+        after = evs[-1].get("id") or 0
+        if not after:
+            break
+    return out
+
+
+def get_assign_due(m, courses):
+    """Returns ({cmid: due}, {cmid: opens}) for assignments (token sign-in only)."""
+    if m.mode != "token" or not courses:
+        return {}, {}
+    try:
+        d = m.call("mod_assign_get_assignments", courseids=[c["id"] for c in courses])
+    except Exception:
+        d = {}
+    due, opens = {}, {}
+    for c in d.get("courses", []):
+        for a in c.get("assignments", []):
+            due[str(a["cmid"])] = int(a.get("duedate") or 0)
+            opens[str(a["cmid"])] = int(a.get("allowsubmissionsfromdate") or 0)
+    try:
+        q = m.call("mod_quiz_get_quizzes_by_courses", courseids=[c["id"] for c in courses])
+        for a in q.get("quizzes", []):
+            due[str(a["coursemodule"])] = int(a.get("timeclose") or 0)
+            opens[str(a["coursemodule"])] = int(a.get("timeopen") or 0)
+    except Exception:
+        pass
+    return due, opens
+
+
+MONTHS = {}
+for i, names in enumerate([("january", "jan", "ינואר"), ("february", "feb", "פברואר"), ("march", "mar", "מרץ", "מרס"),
+                           ("april", "apr", "אפריל"), ("may", "מאי"), ("june", "jun", "יוני"), ("july", "jul", "יולי"),
+                           ("august", "aug", "אוגוסט"), ("september", "sep", "sept", "ספטמבר"),
+                           ("october", "oct", "אוקטובר"), ("november", "nov", "נובמבר"), ("december", "dec", "דצמבר")], 1):
+    for n in names:
+        MONTHS[n] = i
+OPEN_WORDS = r"(?:opens?|opened|available from|from|on or after|allow submissions from|נפתח|נפתחת|ייפתח|תיפתח|פתיחה|זמין מ|זמינה מ|החל מ|מתאריך|אחרי)"
+DATE_RE = re.compile(r"(\d{1,2})\s+(?:ב)?([A-Za-z]+|[\u0590-\u05FF]+)\s+(\d{4})(?:[,\s]+(?:בשעה\s+)?(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?)?")
+NUM_DATE_RE = re.compile(r"(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?:\s*([AaPp][Mm]))?)?")
+
+
+def parse_open_date(txt):
+    """Finds an opening date in a line like 'Opens: Monday, 14 December 2026, 10:00' or
+    'ניתן לגשת רק אם: התאריך 14 דצמבר 2026, 10:00 או מאוחר יותר'. Local time. 0 if none."""
+    t = text(txt)
+    if not t:
+        return 0
+    low = t.lower()
+    if not re.search(OPEN_WORDS, low) and "או מאוחר יותר" not in t and "or later" not in low:
+        return 0
+    if re.search(r"(until|before|עד|לפני)\s", low) and not re.search(OPEN_WORDS, low):
+        return 0
+    return first_date(t)
+
+
+DUE_WORDS = r"(?:due|closes?|closed|deadline|cut-?off|תאריך הגשה|מועד הגשה|יש להגיש|להגיש עד|נסגר|נסגרת|ייסגר|תיסגר|סגירה|מועד סיום|עד)"
+
+
+def parse_due_date(txt):
+    """Finds a closing / due date in a line like 'Closes: Monday, 14 December 2026, 23:59' or
+    'תאריך הגשה: 14 דצמבר 2026, 23:59'. Local time. 0 if none."""
+    t = text(txt)
+    if not t or re.search(OPEN_WORDS, t.lower()):
+        return 0
+    if not re.search(DUE_WORDS, t.lower()):
+        return 0
+    return first_date(t)
+
+
+def first_date(t):
+    for rx, named in ((DATE_RE, True), (NUM_DATE_RE, False)):
+        for mm in rx.finditer(t):
+            try:
+                day, mon, year = int(mm.group(1)), mm.group(2), int(mm.group(3))
+                mon = MONTHS.get(mon.lower()) if named else int(mon)
+                if not mon:
+                    continue
+                hh, mi = int(mm.group(4) or 0), int(mm.group(5) or 0)
+                ap = (mm.group(6) or "").lower()
+                if ap == "pm" and hh < 12:
+                    hh += 12
+                elif ap == "am" and hh == 12:
+                    hh = 0
+                return int(time.mktime((year, mon, day, hh, mi, 0, 0, 0, -1)))
+            except (ValueError, OverflowError):
+                continue
+    return 0
+
+
+def module_opens(mod):
+    """Opening time of a module from core_course_get_contents (dates, availability, availabilityinfo)."""
+    best = 0
+    for dt in mod.get("dates") or []:
+        if dt.get("dataid") in ("allowsubmissionsfromdate", "timeopen", "opendate", "timeavailablefrom"):
+            best = max(best, int(dt.get("timestamp") or 0))
+    try:
+        av = json.loads(mod.get("availability") or "null")
+    except ValueError:
+        av = None
+    def walk(node):
+        out = 0
+        if isinstance(node, dict):
+            if node.get("type") == "date" and node.get("d") == ">=":
+                out = int(node.get("t") or 0)
+            for c in node.get("c") or []:
+                out = max(out, walk(c))
+        return out
+    if av:
+        best = max(best, walk(av))
+    if not best and mod.get("availabilityinfo"):
+        best = parse_open_date(mod["availabilityinfo"])
+    return best
+
+
+def module_due(mod):
+    """Due / closing time of a module from core_course_get_contents dates."""
+    best = 0
+    for dt in mod.get("dates") or []:
+        if dt.get("dataid") in ("duedate", "timeclose", "deadline", "submissionend", "closingdate"):
+            best = max(best, int(dt.get("timestamp") or 0))
+    return best
+
+
+def parse_activity_block(block):
+    """(opens, due) from the dates and access lines under one activity on a course page."""
+    opens = due = 0
+    for bm in re.finditer(r'<div[^>]*(?:availabilityinfo|data-region="activity-dates"|activity-dates)[^>]*>([\s\S]*?)</div>\s*</div>|'
+                          r'<div[^>]*(?:availabilityinfo|data-region="activity-dates"|activity-dates)[^>]*>([\s\S]*?)</div>', block):
+        for line in re.split(r"<br\s*/?>|</(?:li|p|div)>", bm.group(1) or bm.group(2) or ""):
+            opens = max(opens, parse_open_date(line))
+            due = max(due, parse_due_date(line))
+    return opens, due
+
+
+def parse_course_page(m, course, page, items, seen):
+    for part in re.split(r'(?=<li[^>]*\bid="section-\d+")', page):
+        sec = (re.match(r'<li[^>]*(?:data-sectionname|aria-label)="([^"]*)"', part) or
+               re.search(r'class="[^"]*sectionname[^"]*"[^>]*>([\s\S]*?)</h3>', part))
+        section = text(sec.group(1)) if sec else ""
+        acts = list(re.finditer(r'<li[^>]*class="[^"]*\bactivity\b[^"]*\bmodtype_(\w+)[^"]*"[^>]*id="module-(\d+)"'
+                                r'[\s\S]*?<span class="instancename">([\s\S]*?)<(?:span|/span)', part))
+        for j, mm in enumerate(acts):
+            if mm.group(2) in seen:
+                continue
+            seen.add(mm.group(2))
+            block = part[mm.end():acts[j + 1].start() if j + 1 < len(acts) else len(part)]
+            opens, due = parse_activity_block(block)
+            items.append({"cmid": mm.group(2), "modname": mm.group(1), "course": course["name"],
+                          "section": section, "name": text(mm.group(3)), "opens": opens, "due": due,
+                          "url": "%s/mod/%s/view.php?id=%s" % (m.base, mm.group(1), mm.group(2))})
+
+
+def section_links(page, course_id):
+    """Links to sections that the course page shows on their own page (one section per page)."""
+    out = []
+    for mm in re.finditer(r'href="[^"]*?(/course/(?:view\.php\?id=%s(?:&amp;|&)section=\d+|section\.php\?id=\d+))"'
+                          % course_id, page):
+        u = html.unescape(mm.group(1))
+        if u not in out:
+            out.append(u)
+    return out[:60]
+
+
+def get_contents(m, course):
+    items = []
+    if m.mode == "token":
+        for s in m.call("core_course_get_contents", courseid=course["id"]):
+            for mod in s.get("modules", []):
+                items.append({"cmid": str(mod["id"]), "modname": mod.get("modname", ""), "course": course["name"],
+                              "section": text(s.get("name")), "name": text(mod.get("name")), "opens": module_opens(mod),
+                              "due": module_due(mod),
+                              "url": mod.get("url") or "%s/mod/%s/view.php?id=%s" % (m.base, mod.get("modname"), mod["id"])})
+        return items
+    seen = set()
+    page = m.page("/course/view.php?id=%s" % course["id"])
+    parse_course_page(m, course, page, items, seen)
+    # Moodle 4 keeps the full list of activities in the course state, also for sections that the page
+    # folds away or shows on their own page.
+    missing, state_ok = [], False
+    try:
+        state = m.call("core_courseformat_get_state", courseid=course["id"])
+        state = json.loads(state) if isinstance(state, str) else state
+        sections = {str(x.get("id")): x for x in state.get("section", [])}
+        state_ok = True
+        for cm in state.get("cm", []):
+            cid = str(cm.get("id"))
+            mod = cm.get("module") or cm.get("modname") or ""
+            if cid in seen or not mod or cm.get("uservisible") is False:
+                continue
+            sec = sections.get(str(cm.get("sectionid")), {})
+            missing.append((cid, mod, cm, sec))
+    except Exception:
+        pass
+    if state_ok:
+        # read the section pages that hold missing activities, to get their dates
+        want = {str(sec.get("number", sec.get("section", ""))) for _, _, _, sec in missing}
+        for sid in sorted(want - {""})[:30]:
+            try:
+                parse_course_page(m, course, m.page("/course/view.php?id=%s&section=%s" % (course["id"], sid)),
+                                  items, seen)
+            except Exception:
+                pass
+        for cid, mod, cm, sec in missing:
+            if cid in seen:
+                continue
+            seen.add(cid)
+            items.append({"cmid": cid, "modname": mod, "course": course["name"],
+                          "section": text(sec.get("title") or sec.get("name")), "name": text(cm.get("name")),
+                          "opens": 0, "due": 0, "url": cm.get("url") or "%s/mod/%s/view.php?id=%s" % (m.base, mod, cid)})
+    else:
+        for link in section_links(page, course["id"]):
+            try:
+                parse_course_page(m, course, m.page(link), items, seen)
+            except Exception:
+                pass
+    return items
+
+
+def status_of(it, now):
+    if it["modname"] not in ACTIVITY_TYPES:
+        return ""
+    ev = it.get("event")
+    if ev:
+        return "עבר המועד" if ev["overdue"] else "פתוח"
+    if it.get("due") and it["due"] < now:
+        return "נסגר"
+    return "הוגש או לא דורש פעולה" if it["modname"] == "assign" else "הושלם או לא דורש פעולה"
+
+
+# ---------- Google Sheet (optional) ----------
+SHEET_ERRORS = {"קוד חיבור שגוי": "wrong connection key"}
+
+
+def sheet_post(url, key, payload):
+    r = requests.post(url, data=json.dumps(dict(payload, key=key)).encode("utf-8"),
+                      headers={"Content-Type": "application/json"}, timeout=120)
+    try:
+        j = r.json()
+    except ValueError:
+        raise RuntimeError("the sheet did not answer (HTTP %s); check the web app access is Anyone" % r.status_code)
+    if not j.get("ok"):
+        raise RuntimeError("the sheet rejected the data: %s" % SHEET_ERRORS.get(j.get("error"), "error"))
+    return j
+
+
+# ---------- sync ----------
+SYNC = {"running": False, "step": ""}
+
+
+def sync(base_url=None):
+    """Signs in, reads every course, updates state.json. Returns a short result line."""
+    with STATE_LOCK:
+        if SYNC["running"]:
+            return "already syncing"
+        SYNC["running"] = True
+    try:
+        return _sync(base_url or BASE_URL)
+    except Exception as e:
+        msg = "Sync failed: %s" % e
+        log(msg + "\n" + traceback.format_exc())
+        with STATE_LOCK:
+            st = load_state()
+            st["last_result"], st["last_ok"], st["last_try"] = msg, False, int(time.time())
+            write_json("state.json", st)
+        return msg
+    finally:
+        SYNC["running"], SYNC["step"] = False, ""
+
+
+def _sync(base_url):
+    settings = load_settings()
+    user, pw = settings.get("username"), secret_get("moodle_password")
+    if not (user and pw):
+        raise RuntimeError("Moodle username or password is not set (open Settings)")
+    SYNC["step"] = "signing in"
+    m = Moodle(base_url)
+    try:
+        m.login(user, pw)
+    except requests.RequestException as e:
+        raise RuntimeError("no connection to Moodle (%s)" % e.__class__.__name__)
+    SYNC["step"] = "reading courses"
+    courses = get_courses(m)
+    try:
+        events = get_events(m)
+    except Exception:
+        events = {}
+    due, assign_opens = get_assign_due(m, courses)
+    items, failed = [], []
+    for i, c in enumerate(courses):
+        SYNC["step"] = "reading course %d of %d" % (i + 1, len(courses))
+        try:
+            items += get_contents(m, c)
+        except Exception:
+            failed.append(c["name"])
+    now = int(time.time())
+    modes = settings.get("course_modes", {})
+    # anything that Moodle's own timeline lists as a to-do is included, even if its course page was not read
+    have = {it["cmid"] for it in items}
+    for cmid, ev in events.items():
+        if cmid not in have and ev.get("modname"):
+            items.append({"cmid": cmid, "modname": ev["modname"], "course": ev.get("course") or "",
+                          "section": "", "name": ev.get("name") or "", "opens": 0, "due": 0,
+                          "url": ev.get("url") or "%s/mod/%s/view.php?id=%s" % (m.base, ev["modname"], cmid)})
+    for it in items:
+        ev = events.get(it["cmid"])
+        it["event"] = ev
+        it["due"] = due.get(it["cmid"]) or int(it.get("due") or 0) or (ev["timesort"] if ev else 0)
+        it["opens"] = max(int(it.get("opens") or 0), assign_opens.get(it["cmid"], 0))
+        it["hw"] = is_homework(it)
+        it["submit"] = is_submit(it, modes)
+
+    with STATE_LOCK:
+        st = load_state()
+        old = st.get("items", {})
+        new = {}
+        for it in items:
+            if not it["hw"]:
+                continue
+            k = "cm:" + it["cmid"]
+            o = old.get(k, {})
+            new[k] = {"key": k, "course": it["course"], "name": it["name"], "modname": it["modname"],
+                      "type": MODTYPE_HE.get(it["modname"], it["modname"]), "submit": it["submit"],
+                      "due": it["due"], "opens": it["opens"] if it["opens"] > now else 0,
+                      "status": "ייפתח" if it["opens"] > now else status_of(it, now), "url": it["url"],
+                      "section": it["section"], "first_seen": o.get("first_seen") or now,
+                      "done": bool(o.get("done"))}
+        st["items"] = new
+        st["courses"] = [c["name"] for c in courses]
+        pending = dict(st.get("pending_done", {}))
+        write_json("state.json", st)
+
+    sheet_note = ""
+    url, key = settings.get("sheet_url"), secret_get("sheet_key")
+    if url and key:
+        SYNC["step"] = "sending to the sheet"
+        try:
+            j = sheet_post(url, key, {"mode": m.mode, "courses": [c["name"] for c in courses], "items": items,
+                                      "failed": failed, "set_done": pending})
+            done = set(j.get("done") or [])
+            with STATE_LOCK:
+                st = load_state()
+                for k, v in st["items"].items():
+                    v["done"] = k in done
+                st["pending_done"] = {}
+                write_json("state.json", st)
+            sheet_note = ", sheet updated"
+        except Exception as e:
+            sheet_note = ", sheet not updated (%s)" % e
+
+    with STATE_LOCK:
+        st = load_state()
+        n_open = sum(1 for v in st["items"].values() if not v["done"])
+        msg = "Synced %d courses: %d homework items, %d not done%s%s." % (
+            len(courses), len(st["items"]), n_open,
+            (", could not read %d course(s)" % len(failed)) if failed else "", sheet_note)
+        st["last_sync"] = st["last_try"] = int(time.time())
+        st["last_result"], st["last_ok"] = msg, True
+        write_json("state.json", st)
+    log(msg)
+    return msg
+
+
+def set_done(key, done):
+    with STATE_LOCK:
+        st = load_state()
+        if key in st["manual"]:
+            st["manual"][key]["done"] = bool(done)
+            write_json("state.json", st)
+            return True
+        if key not in st["items"]:
+            return False
+        st["items"][key]["done"] = bool(done)
+        st.setdefault("pending_done", {})[key] = bool(done)
+        write_json("state.json", st)
+    settings = load_settings()
+    url, skey = settings.get("sheet_url"), secret_get("sheet_key")
+    if url and skey:
+        def push():
+            try:
+                with STATE_LOCK:
+                    pend = dict(load_state().get("pending_done", {}))
+                if not pend:
+                    return
+                sheet_post(url, skey, {"action": "set_done", "done": pend})
+                with STATE_LOCK:
+                    st2 = load_state()
+                    for k, v in pend.items():
+                        if st2.get("pending_done", {}).get(k) == v:
+                            st2["pending_done"].pop(k, None)
+                    write_json("state.json", st2)
+            except Exception as e:
+                log("Could not update the sheet: %s" % e)
+        threading.Thread(target=push, daemon=True).start()
+    else:
+        with STATE_LOCK:
+            st = load_state()
+            st["pending_done"] = {}
+            write_json("state.json", st)
+    return True
+
+
+# ---------- tasks added by hand, and the widget's chosen tasks ----------
+def clean_text(v, n):
+    return "".join(ch for ch in str(v or "") if ch.isprintable()).strip()[:n]
+
+
+def save_manual(body):
+    name = clean_text(body.get("name"), 200)
+    if not name:
+        return {"ok": False, "error": "צריך לכתוב שם למטלה."}
+    link = clean_text(body.get("link"), 1000)
+    if link and not re.match(r"https?://", link, re.I):
+        return {"ok": False, "error": "הקישור צריך להתחיל ב-http:// או https://"}
+    try:
+        due = int(body.get("due") or 0)
+    except (TypeError, ValueError):
+        due = 0
+    with STATE_LOCK:
+        st = load_state()
+        key = str(body.get("key") or "")
+        if key not in st["manual"]:
+            key = "m:" + secrets.token_hex(5)
+            st["manual"][key] = {"key": key, "first_seen": int(time.time()), "done": False}
+        it = st["manual"][key]
+        it.update({"name": name, "course": clean_text(body.get("course"), 120) or "אישי",
+                   "due": max(0, due), "submit": bool(body.get("submit")), "url": link,
+                   "note": clean_text(body.get("note"), 300)})
+        write_json("state.json", st)
+    return {"ok": True, "key": key}
+
+
+def delete_manual(key):
+    with STATE_LOCK:
+        st = load_state()
+        ok = st["manual"].pop(key, None) is not None
+        st["widget_pins"].pop(key, None)
+        write_json("state.json", st)
+    return {"ok": ok}
+
+
+def set_pin(key, on):
+    with STATE_LOCK:
+        st = load_state()
+        if key not in st["items"] and key not in st["manual"]:
+            return {"ok": False}
+        if on:
+            st["widget_pins"][key] = True
+        else:
+            st["widget_pins"].pop(key, None)
+        write_json("state.json", st)
+    return {"ok": True}
+
+
+def manual_items(st, now):
+    out = []
+    for v in st.get("manual", {}).values():
+        it = dict(v)
+        it.update({"manual": True, "modname": "manual", "type": "ידני", "opens": 0, "section": "",
+                   "status": "הושלם" if it.get("done") else ("באיחור" if it.get("due") and it["due"] < now else "פתוח")})
+        out.append(it)
+    return out
+
+
+# ---------- automatic sync (Windows Task Scheduler + sign-in) ----------
+def detach_from_bundle():
+    """The one-file exe unpacks itself into a temporary _MEI folder and deletes it on exit. Programs this
+    process starts (the widget, Chrome) must not keep using that folder, or Windows shows
+    'Failed to remove temporary directory'. So the widget gets its own copy, and nothing runs from there."""
+    if not getattr(sys, "frozen", False):
+        return
+    for k in list(os.environ):
+        if k.startswith("_PYI_") or k == "_MEIPASS2":   # these tell a new copy to reuse this one's folder
+            os.environ.pop(k, None)
+    os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"    # PyInstaller 6.9+: start the next copy fresh
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        os.chdir(DATA_DIR)          # never keep the temporary folder as the working folder
+    except OSError:
+        pass
+
+
+def child_env():
+    """Environment for programs this process starts, without the temporary folder on PATH."""
+    env = dict(os.environ)
+    mei = getattr(sys, "_MEIPASS", None)
+    if mei and env.get("PATH"):
+        env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep)
+                                      if not os.path.normcase(p).startswith(os.path.normcase(mei)))
+    return env
+
+
+def spawn(args, **kw):
+    kw.setdefault("cwd", DATA_DIR)
+    kw.setdefault("env", child_env())
+    return subprocess.Popen(args, **kw)
+
+
+def clean_old_bundles():
+    """Removes temporary folders that earlier runs of this app could not delete. A folder still in use
+    cannot be renamed on Windows, so only folders nobody uses any more are removed."""
+    mei = getattr(sys, "_MEIPASS", None)
+    if not mei or not os.path.basename(mei).startswith("_MEI"):     # only the one-file exe unpacks to Temp
+        return
+    tmp = os.path.dirname(mei)
+    try:
+        names = os.listdir(tmp)
+    except OSError:
+        return
+    for n in names:
+        d = os.path.join(tmp, n)
+        if not n.startswith("_MEI") or os.path.normcase(d) == os.path.normcase(mei):
+            continue
+        try:
+            if not (os.path.isfile(os.path.join(d, "widget.html")) and os.path.isfile(os.path.join(d, "guide.html"))):
+                continue            # not ours
+            if time.time() - os.path.getmtime(d) < 600:
+                continue
+            gone = d + "-old"
+            os.rename(d, gone)      # fails while any program still uses the folder
+            shutil.rmtree(gone, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def store_alias():
+    """The Store package registers MoodleHomework.exe as a command, so Task Scheduler can start it."""
+    return os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps", "MoodleHomework.exe")
+
+
+def launch_args(arg):
+    if PACKAGE and os.path.isfile(store_alias()):
+        return [store_alias(), arg]
+    if getattr(sys, "frozen", False):
+        return [sys.executable, arg]
+    pyw = sys.executable.replace("python.exe", "pythonw.exe")
+    return [pyw if os.path.isfile(pyw) else sys.executable, os.path.abspath(__file__), arg]
+
+
+def launch_command(arg="--sync"):
+    return " ".join('"%s"' % a if not a.startswith("--") else a for a in launch_args(arg))
+
+
+def startup_vbs(kind="sync"):
+    return os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup",
+                        "MoodleHomework-%s.vbs" % kind)
+
+
+def set_widget_autostart(on):
+    if os.name != "nt" or PACKAGE:     # Store version: the package's startup entry reads the setting at sign-in
+        return ""
+    try:
+        if on:
+            with open(startup_vbs("widget"), "w", encoding="utf-8") as f:
+                f.write('CreateObject("WScript.Shell").Run "%s", 0, False\n' % launch_command("--widget").replace('"', '""'))
+        elif os.path.exists(startup_vbs("widget")):
+            os.remove(startup_vbs("widget"))
+    except OSError as e:
+        return str(e)
+    return ""
+
+
+def set_auto_sync(on):
+    if os.name != "nt":
+        return "auto sync is only for Windows"
+    flags = 0x08000000  # CREATE_NO_WINDOW
+    if on:
+        cmd = launch_command()
+        r = subprocess.run(["schtasks", "/Create", "/TN", TASK_NAME, "/TR", cmd, "/SC", "HOURLY", "/MO", "3", "/F"],
+                           capture_output=True, text=True, creationflags=flags)
+        if not PACKAGE:             # Store version: the package's startup entry syncs at sign-in instead
+            with open(startup_vbs(), "w", encoding="utf-8") as f:
+                f.write('CreateObject("WScript.Shell").Run "%s", 0, False\n' % cmd.replace('"', '""'))
+        return "" if r.returncode == 0 else (r.stderr or r.stdout or "schtasks failed").strip()
+    subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, creationflags=flags)
+    try:
+        os.remove(startup_vbs())
+    except OSError:
+        pass
+    return ""
+
+
+# ---------- window (local web page) ----------
+TOKEN = secrets.token_urlsafe(24)
+LAST_PING = {"t": None}
+THEMES = ("clean", "glass", "bold")
+MODES = ("auto", "light", "dark")
+
+
+def resource(name):
+    base = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(base, name), encoding="utf-8") as f:
+        return f.read()
+
+
+def public_state():
+    with STATE_LOCK:
+        st = load_state()
+    s = load_settings()
+    now = int(time.time())
+    items = list(st.get("items", {}).values()) + manual_items(st, now)
+    pins = st.get("widget_pins", {})
+    for it in items:
+        it["pinned"] = bool(pins.get(it["key"]))
+        if it.get("opens") and it["opens"] <= now:
+            it["opens"] = 0
+    return {
+        "items": items,
+        "courses": st.get("courses", []),
+        "last_sync": st.get("last_sync", 0), "last_result": st.get("last_result", ""),
+        "last_ok": st.get("last_ok"), "syncing": SYNC["running"], "step": SYNC["step"],
+        "settings": {"username": s.get("username", ""), "course_modes": s.get("course_modes", {}),
+                     "sheet_url": s.get("sheet_url", ""), "auto_sync": bool(s.get("auto_sync")),
+                     "theme": s.get("theme", "glass"), "mode": s.get("mode", "auto"),
+                     "chrome_login": bool(s.get("chrome_login", True)), "widget": s["widget"],
+                     "has_password": bool(secret_get("moodle_password")),
+                     "has_sheet_key": bool(secret_get("sheet_key"))},
+        "keyring_ok": keyring is not None, "version": VERSION, "chrome": bool(find_chrome()),
+    }
+
+
+def save_settings(body):
+    with WRITE_LOCK:               # one change at a time, so two saves never undo each other
+        return _save_settings(body)
+
+
+def _save_settings(body):
+    s = load_settings()
+    msgs = []
+    if "username" in body:
+        s["username"] = str(body["username"]).strip()
+    if body.get("password"):
+        secret_set("moodle_password", "".join(ch for ch in body["password"] if ch.isprintable()))
+        CHROME.forget()
+    if isinstance(body.get("course_modes"), dict):
+        s["course_modes"] = {k: v for k, v in body["course_modes"].items() if v in ("auto", "submit", "practice")}
+    if "sheet_url" in body:
+        u = str(body["sheet_url"]).strip()
+        if u and not u.startswith("https://script.google.com/"):
+            return {"ok": False, "error": "כתובת הגיליון צריכה להתחיל ב-https://script.google.com/"}
+        s["sheet_url"] = u
+    if body.get("sheet_key"):
+        secret_set("sheet_key", "".join(ch for ch in body["sheet_key"] if ch.isalnum()))
+    if body.get("remove_sheet"):
+        s["sheet_url"] = ""
+        secret_set("sheet_key", "")
+    if body.get("theme") in THEMES:
+        s["theme"] = body["theme"]
+    if body.get("mode") in MODES:
+        s["mode"] = body["mode"]
+    if "chrome_login" in body:
+        s["chrome_login"] = bool(body["chrome_login"])
+    if isinstance(body.get("widget"), dict):
+        w, b = s["widget"], body["widget"]
+        for k, lo, hi in (("count", 3, 15), ("scale", 80, 140), ("width", 260, 520)):
+            if isinstance(b.get(k), (int, float)) and not isinstance(b.get(k), bool):
+                w[k] = int(min(hi, max(lo, b[k])))
+        for k in ("on_top", "only_submit", "fill"):
+            if k in b:
+                w[k] = bool(b[k])
+        if isinstance(b.get("courses"), list):
+            w["courses"] = [clean_text(c, 120) for c in b["courses"] if clean_text(c, 120)][:50]
+        w.pop("opacity", None)
+        if "on_top" in b:
+            threading.Thread(target=widget_level, daemon=True).start()
+        if "autostart" in b and bool(b["autostart"]) != bool(w.get("autostart")):
+            err = set_widget_autostart(bool(b["autostart"]))
+            if err:
+                msgs.append("פתיחת הווידג'ט בכניסה ל-Windows: " + err)
+            else:
+                w["autostart"] = bool(b["autostart"])
+    if "auto_sync" in body and bool(body["auto_sync"]) != bool(s.get("auto_sync")):
+        err = set_auto_sync(bool(body["auto_sync"]))
+        if err:
+            msgs.append("סנכרון אוטומטי: " + err)
+        else:
+            s["auto_sync"] = bool(body["auto_sync"])
+    write_json("settings.json", s)
+    # re-tag items with the new course settings right away
+    with STATE_LOCK:
+        st = load_state()
+        for v in st.get("items", {}).values():
+            v["submit"] = is_submit({"course": v["course"], "modname": v["modname"]}, s["course_modes"])
+        write_json("state.json", st)
+    return {"ok": True, "note": " ".join(msgs)}
+
+
+def forget_all():
+    secret_set("moodle_password", "")
+    secret_set("sheet_key", "")
+    s = load_settings()
+    if s.get("auto_sync"):
+        set_auto_sync(False)
+    if s["widget"].get("autostart"):
+        set_widget_autostart(False)
+    CHROME.forget()
+    for n in ("settings.json", "state.json"):
+        try:
+            os.remove(path(n))
+        except OSError:
+            pass
+    shutil.rmtree(path("chrome-moodle"), ignore_errors=True)
+
+
+# ---------- Chrome: open a task already signed in ----------
+def find_chrome():
+    cands = [
+        os.path.expandvars(r"%ProgramFiles%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
+        os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
+    ] if os.name == "nt" else []
+    for c in cands:
+        if c and "%" not in c and os.path.isfile(c):
+            return c
+    return shutil.which("chrome") or shutil.which("google-chrome")
+
+
+def find_edge():
+    if os.name != "nt":
+        return shutil.which("msedge")
+    for c in (r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+              r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"):
+        c = os.path.expandvars(c)
+        if "%" not in c and os.path.isfile(c):
+            return c
+    return None
+
+
+class ChromeOpener:
+    """Keeps a Chrome profile just for this app (Chrome does not allow this on your everyday profile).
+    The app signs in to Moodle with the normal web form and puts that session's cookies into this
+    profile through Chrome's local debugging connection, then opens the task page in it."""
+    FRESH = 15 * 60
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.signed_at = 0
+        self.browser_ws = None
+
+    def profile(self):
+        return path("chrome-moodle")
+
+    def forget(self):
+        self.signed_at = 0
+
+    def _local(self):
+        s = requests.Session()
+        s.trust_env = False         # never through a proxy: this is 127.0.0.1
+        return s
+
+    def _devtools(self):
+        """Returns the browser websocket URL if this app's Chrome is running with debugging on."""
+        try:
+            with open(os.path.join(self.profile(), "DevToolsActivePort"), encoding="utf-8") as f:
+                port, ws_path = f.read().split("\n")[:2]
+            self._local().get("http://127.0.0.1:%s/json/version" % port.strip(), timeout=2)
+            return "ws://127.0.0.1:%s%s" % (port.strip(), ws_path.strip())
+        except Exception:
+            return None
+
+    def _launch(self, exe, url):
+        flags = 0x08000000 if os.name == "nt" else 0
+        spawn([exe, "--user-data-dir=" + self.profile(), "--remote-debugging-port=0",
+                          "--no-first-run", "--no-default-browser-check", url],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+
+    def _set_cookies(self, ws_url, jar):
+        from websocket import create_connection     # websocket-client
+        cookies = []
+        for c in jar:
+            ck = {"name": c.name, "value": c.value, "url": BASE_URL + "/", "path": c.path or "/",
+                  "secure": bool(c.secure), "httpOnly": c.has_nonstandard_attr("HttpOnly")}
+            if c.domain_initial_dot:
+                ck["domain"] = c.domain
+            if c.expires:
+                ck["expires"] = c.expires
+            cookies.append(ck)
+        ws = create_connection(ws_url, timeout=10, suppress_origin=True)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "Storage.setCookies", "params": {"cookies": cookies}}))
+            for _ in range(50):
+                msg = json.loads(ws.recv())
+                if msg.get("id") == 1:
+                    if msg.get("error"):
+                        raise RuntimeError(msg["error"].get("message", "setCookies failed"))
+                    return
+        finally:
+            ws.close()
+
+    def _sign_in(self, ws_url):
+        user, pw = load_settings().get("username"), secret_get("moodle_password")
+        if not (user and pw):
+            raise RuntimeError("שם המשתמש או הסיסמה של המודל לא הוגדרו")
+        m = Moodle(BASE_URL)
+        m._login_form(user, pw)                     # the same sign-in form a browser uses
+        self._set_cookies(ws_url, m.s.cookies)
+        self.signed_at, self.browser_ws = time.time(), ws_url
+
+    def open(self, url, go_url, go):
+        """go_url: a local 'signing in…' page that moves on to url once go['state'] is 'ready'."""
+        exe = find_chrome()
+        with self.lock:
+            ws = self._devtools()
+            if ws:
+                self._launch(exe, go_url)       # Chrome is up: this just opens a tab in front
+            else:
+                try:
+                    os.remove(os.path.join(self.profile(), "DevToolsActivePort"))
+                except OSError:
+                    pass
+                self._launch(exe, go_url)
+                for _ in range(60):
+                    time.sleep(0.25)
+                    ws = self._devtools()
+                    if ws:
+                        break
+            try:
+                if not ws:
+                    raise RuntimeError("Chrome did not open its local connection")
+                if ws != self.browser_ws or time.time() - self.signed_at > self.FRESH:
+                    self._sign_in(ws)
+            except Exception as e:
+                log("Opening signed in failed: %s" % e)
+                go["note"] = "לא הצלחתי לחבר אותך אוטומטית. אפשר להתחבר בדף שנפתח."
+            go["state"] = "ready"
+
+
+CHROME = ChromeOpener()
+GO = {}
+
+
+def item_url(key):
+    with STATE_LOCK:
+        st = load_state()
+        it = st.get("items", {}).get(key) or st.get("manual", {}).get(key)
+    u = (it or {}).get("url") or ""
+    if u.startswith(BASE_URL + "/"):
+        return u
+    if key.startswith("m:") and re.match(r"https?://", u, re.I):
+        return u
+    return None
+
+
+def open_item(key, server_port):
+    url = item_url(key)
+    if not url:
+        if key.startswith("m:"):
+            return {"ok": False, "note": "למטלה הזו אין קישור. אפשר להוסיף אחד בעריכה."}
+        return {"ok": False, "note": "לא מצאתי את הקישור למשימה הזו."}
+    if not url.startswith(BASE_URL + "/"):
+        webbrowser.open(url)        # a link the user added that is not Moodle: their default browser
+        return {"ok": True}
+    s = load_settings()
+    if s.get("chrome_login", True) and find_chrome() and s.get("username") and secret_get("moodle_password"):
+        nonce = secrets.token_urlsafe(16)
+        GO[nonce] = {"state": "wait", "url": url, "t": time.time()}
+        go_url = "http://127.0.0.1:%d/go?n=%s" % (server_port, nonce)
+        threading.Thread(target=CHROME.open, args=(url, go_url, GO[nonce]), daemon=True).start()
+        return {"ok": True}
+    exe = find_chrome() if s.get("chrome_login", True) else None
+    try:
+        if exe:
+            spawn([exe, url])
+        else:
+            webbrowser.open(url)
+    except OSError:
+        webbrowser.open(url)
+    return {"ok": True}
+
+
+GO_PAGE = """<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><title>פותח את המשימה...</title>
+<style>body{font:17px "Segoe UI",Arial,sans-serif;display:grid;place-items:center;height:100vh;margin:0;background:#f5f6f8;color:#14171c}
+@media(prefers-color-scheme:dark){body{background:#0f1115;color:#eceef2}}
+.s{width:26px;height:26px;border:3px solid #2f6bff;border-top-color:transparent;border-radius:50%;animation:r 1s linear infinite;margin:0 auto 14px}
+@keyframes r{to{transform:rotate(360deg)}}</style>
+<div><div class="s"></div><div id="t">מתחבר למודל ופותח את המשימה...</div></div>
+<script>
+const n = new URLSearchParams(location.search).get("n"); let tries = 0;
+async function tick() {
+  tries++;
+  try {
+    const r = await (await fetch("/go/status?n=" + encodeURIComponent(n))).json();
+    if (r.state === "ready" && r.url) { if (r.note) { document.getElementById("t").textContent = r.note; await new Promise(x => setTimeout(x, 1500)); } location.replace(r.url); return; }
+    if (r.state === "gone") { document.getElementById("t").textContent = "הקישור הזה כבר נוצל. אפשר לסגור את הלשונית."; return; }
+  } catch (e) {}
+  if (tries < 75) setTimeout(tick, 400); else document.getElementById("t").textContent = "זה לוקח יותר מדי זמן. אפשר לנסות שוב מהאפליקציה.";
+}
+tick();
+</script></html>"""
+
+
+# ---------- widget ----------
+WIDGET = {"window": None}
+
+
+def widget_info():
+    return read_json("widget.json", {})
+
+
+def widget_alive():
+    info = widget_info()
+    if not info.get("port"):
+        return None
+    try:
+        s = requests.Session()
+        s.trust_env = False
+        r = s.post("http://127.0.0.1:%d/api/front" % info["port"], headers={"X-Token": info.get("token", "")},
+                   data=b"{}", timeout=2)
+        return info if r.status_code == 200 else None
+    except Exception:
+        return None
+
+
+def start_widget():
+    if widget_alive():
+        return {"ok": True, "note": "הווידג'ט כבר פתוח, הבאתי אותו קדימה."}
+    try:
+        flags = 0x08000000 if os.name == "nt" else 0
+        spawn(launch_args("--widget"), creationflags=flags, close_fds=True)
+    except OSError as e:
+        return {"ok": False, "note": "לא הצלחתי לפתוח את הווידג'ט: %s" % e}
+    return {"ok": True, "note": "הווידג'ט נפתח על שולחן העבודה."}
+
+
+# Win32 helpers for the widget. Every call here is safe from any thread while the window's own
+# thread keeps running its message loop (they only send messages to it).
+def _user32():
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    u.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+    u.GetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.SetWindowLongPtrW.restype = ctypes.c_ssize_t
+    u.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+    u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                               ctypes.c_int, ctypes.c_uint]
+    return u
+
+
+def widget_hwnd():
+    win = WIDGET["window"]
+    try:
+        return int(win.native.Handle.ToInt64()) if win and win.native else 0
+    except Exception:
+        return 0
+
+
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED = 0x1, 0x2, 0x4, 0x10, 0x20
+HWND_TOPMOST, HWND_NOTOPMOST, HWND_BOTTOM = -1, -2, 1
+
+
+def widget_level(front=False):
+    """Pinned: above other windows. Otherwise: down at desktop level, under every app window."""
+    hwnd = widget_hwnd()
+    if os.name != "nt" or not hwnd:
+        return
+    try:
+        u = _user32()
+        flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+        if load_settings()["widget"].get("on_top") or front:
+            u.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags)
+            if front and not load_settings()["widget"].get("on_top"):
+                threading.Timer(2.5, widget_level).start()
+        else:
+            u.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags)
+            u.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags)
+    except Exception as e:
+        log("widget level: %s" % e)
+
+
+def widget_native_setup():
+    """Off the taskbar and Alt+Tab, rounded corners, desktop level."""
+    hwnd = widget_hwnd()
+    if os.name != "nt" or not hwnd:
+        return
+    try:
+        import ctypes
+        u = _user32()
+        GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE = -20, 0x80, 0x40000, 0x8000000
+        ex = u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
+        ex = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW
+        u.ShowWindow(hwnd, 0)                       # hide, change the style, show again so the taskbar notices
+        u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex)
+        u.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+        u.ShowWindow(hwnd, 4)                       # SW_SHOWNOACTIVATE
+        try:                                        # Windows 11 rounded corners
+            pref = ctypes.c_int(2)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 33, ctypes.byref(pref), 4)
+        except Exception:
+            pass
+    except Exception as e:
+        log("widget setup: %s" % e)
+    widget_level()
+
+
+def enable_native_drag():
+    """Lets the page mark its header with CSS 'app-region: drag', so Windows itself moves the window.
+    Returns True when the setting was switched on now (the page must reload once)."""
+    win = WIDGET["window"]
+    try:
+        form = win.native
+        core = form.webview.CoreWebView2
+        settings = core.Settings
+        if not hasattr(settings, "IsNonClientRegionSupportEnabled"):
+            return False
+        if settings.IsNonClientRegionSupportEnabled:
+            return False
+        from System import Action       # pythonnet, part of pywebview on Windows
+
+        def turn_on():
+            settings.IsNonClientRegionSupportEnabled = True
+            core.Reload()
+        form.Invoke(Action(turn_on))
+        return True
+    except Exception as e:
+        log("native drag not available: %s" % e)
+        return False
+
+
+class WidgetApi:
+    """Called from the widget page (pywebview js_api). Each call runs on its own thread."""
+    def fit(self, w, h):
+        """Sets the window to the size of the page content (CSS pixels), keeping its top-left corner."""
+        hwnd = widget_hwnd()
+        if os.name != "nt" or not hwnd:
+            return
+        try:
+            u = _user32()
+            scale = (u.GetDpiForWindow(hwnd) or 96) / 96.0
+            w = int(max(220, min(900, float(w))) * scale)
+            h = int(max(90, min(1400, float(h))) * scale)
+            u.SetWindowPos(hwnd, 0, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+        except Exception as e:
+            log("widget fit: %s" % e)
+
+    def move(self, x, y):
+        """Fallback drag for an older WebView2: moves the window (CSS pixels) without waiting on its thread."""
+        hwnd = widget_hwnd()
+        if os.name != "nt" or not hwnd:
+            return
+        try:
+            u = _user32()
+            scale = (u.GetDpiForWindow(hwnd) or 96) / 96.0
+            u.SetWindowPos(hwnd, 0, int(float(x) * scale), int(float(y) * scale), 0, 0,
+                           SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
+            GEOM["dirty"] = time.time()
+        except Exception as e:
+            log("widget move: %s" % e)
+
+    def set_on_top(self, on):
+        with WRITE_LOCK:
+            s = load_settings()
+            if s["widget"].get("on_top") != bool(on):
+                s["widget"]["on_top"] = bool(on)
+                write_json("settings.json", s)
+        widget_level()
+
+    def close(self):
+        win = WIDGET["window"]
+        if win:
+            save_widget_geom()
+            win.destroy()
+
+
+GEOM = {"dirty": 0}
+
+
+def save_widget_geom():
+    win = WIDGET["window"]
+    if not win:
+        return
+    try:
+        g = {"x": int(win.x), "y": int(win.y)}
+    except Exception:
+        return
+    with WRITE_LOCK:
+        s = load_settings()
+        if s.get("widget_geom") != g:
+            s["widget_geom"] = g
+            write_json("settings.json", s)
+
+
+def geom_saver():
+    while WIDGET["window"] is not None:
+        time.sleep(1)
+        if GEOM["dirty"] and time.time() - GEOM["dirty"] > 0.8:
+            GEOM["dirty"] = 0
+            save_widget_geom()
+
+
+def windows_dark():
+    if os.name != "nt":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return False
+
+
+def run_widget(port=0):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    port = srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if widget_alive():
+        srv.shutdown()
+        return
+    write_json("widget.json", {"port": port, "token": TOKEN, "pid": os.getpid()})
+    url = "http://127.0.0.1:%d/widget" % port
+    s = load_settings()
+    g = s.get("widget_geom") or {}
+    try:
+        import webview      # pywebview
+    except ImportError:
+        webview = None
+    if webview is None:
+        # no pywebview: a small app window in Chrome or Edge instead
+        exe = find_chrome() or find_edge()
+        if exe:
+            spawn([exe, "--app=" + url, "--window-size=%d,%d" % (s["widget"].get("width", 330), 480),
+                              "--user-data-dir=" + path("widget-profile"), "--no-first-run",
+                              "--no-default-browser-check"])
+        else:
+            webbrowser.open(url)
+        wait_for_window(srv)
+        return
+    mode = s.get("mode", "auto")
+    dark = mode == "dark" or (mode == "auto" and windows_dark())
+    w0 = int(s["widget"].get("width", 330) * s["widget"].get("scale", 100) / 100)
+    # A solid, frameless, non-resizable window. No transparency hack, no JS drag through the bridge:
+    # Windows moves it from the header (app-region: drag), and the page sizes it to its content.
+    win = webview.create_window("משימות קרובות", url, width=w0, height=420, x=g.get("x"), y=g.get("y"),
+                                frameless=True, easy_drag=False, resizable=False, shadow=True, focus=False,
+                                on_top=bool(s["widget"].get("on_top")),
+                                background_color="#161b2b" if dark else "#eef1f8",
+                                js_api=WidgetApi(), min_size=(200, 90))
+    WIDGET["window"] = win
+    ready = {"setup": False, "drag": False}
+
+    def on_shown(*_):
+        if not ready["setup"]:
+            ready["setup"] = True
+            widget_native_setup()
+
+    def on_loaded(*_):
+        if not ready["drag"]:
+            ready["drag"] = True
+            enable_native_drag()
+
+    def on_moved(*_):
+        GEOM["dirty"] = time.time()
+
+    win.events.shown += on_shown
+    win.events.loaded += on_loaded
+    win.events.moved += on_moved
+    threading.Thread(target=geom_saver, daemon=True).start()
+    webview.start(private_mode=False, storage_path=path("widget-webview"))
+    WIDGET["window"] = None
+    srv.shutdown()
+    try:
+        if widget_info().get("pid") == os.getpid():
+            os.remove(path("widget.json"))
+    except OSError:
+        pass
+
+
+# ---------- local web server ----------
+def page(name):
+    return resource(name).replace("__TOKEN__", TOKEN).encode("utf-8")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _authed(self):
+        return secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
+
+    def do_GET(self):
+        p, _, q = self.path.partition("?")
+        try:
+            if p == "/":
+                return self._send(200, page("ui.html"), "text/html; charset=utf-8")
+            if p == "/widget":
+                return self._send(200, page("widget.html"), "text/html; charset=utf-8")
+            if p == "/guide":
+                return self._send(200, resource("guide.html").encode("utf-8"), "text/html; charset=utf-8")
+        except OSError:
+            return self._send(500, b"missing file", "text/plain")
+        if p == "/go":
+            return self._send(200, GO_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+        if p == "/go/status":
+            n = dict(x.split("=", 1) for x in q.split("&") if "=" in x).get("n", "")
+            g = GO.get(n)
+            if not g or time.time() - g["t"] > 120:
+                return self._send(200, {"state": "gone"})
+            if g["state"] == "ready":
+                GO.pop(n, None)         # one use only
+                return self._send(200, {"state": "ready", "url": g["url"], "note": g.get("note", "")})
+            return self._send(200, {"state": "wait"})
+        if p == "/api/state" and self._authed():
+            return self._send(200, public_state())
+        self._send(404, {"ok": False})
+
+    def do_POST(self):
+        if not self._authed():
+            return self._send(403, {"ok": False})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(n) or b"{}")
+        except ValueError:
+            return self._send(400, {"ok": False})
+        p = self.path
+        if p == "/api/ping":
+            LAST_PING["t"] = time.time()
+            return self._send(200, {"ok": True})
+        if p == "/api/sync":
+            if not SYNC["running"]:
+                threading.Thread(target=sync, daemon=True).start()
+                time.sleep(0.2)
+            return self._send(200, {"ok": True})
+        if p == "/api/done":
+            return self._send(200, {"ok": set_done(str(body.get("key")), bool(body.get("done")))})
+        if p == "/api/open":
+            return self._send(200, open_item(str(body.get("key")), self.server.server_address[1]))
+        if p == "/api/widget":
+            return self._send(200, start_widget())
+        if p == "/api/front":
+            if WIDGET["window"]:
+                threading.Thread(target=widget_level, args=(True,), daemon=True).start()
+            return self._send(200, {"ok": True})
+        if p == "/api/manual":
+            return self._send(200, save_manual(body))
+        if p == "/api/manual/delete":
+            return self._send(200, delete_manual(str(body.get("key"))))
+        if p == "/api/pin":
+            return self._send(200, set_pin(str(body.get("key")), bool(body.get("on"))))
+        if p == "/api/settings":
+            try:
+                return self._send(200, save_settings(body))
+            except Exception as e:
+                return self._send(200, {"ok": False, "error": str(e)})
+        if p == "/api/forget":
+            forget_all()
+            return self._send(200, {"ok": True})
+        self._send(404, {"ok": False})
+
+
+def open_window(url):
+    exe = find_chrome() or find_edge()
+    if exe:
+        try:
+            spawn([exe, "--app=" + url, "--window-size=1150,820", "--user-data-dir=" + path("window-profile"),
+                              "--no-first-run", "--no-default-browser-check"])
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
+def wait_for_window(srv):
+    """Stops when the page has stopped pinging for a while."""
+    start = time.time()
+    while True:
+        time.sleep(3)
+        t = LAST_PING["t"]
+        if t is None and time.time() - start > 120:
+            break
+        if t is not None and time.time() - t > 25 and not SYNC["running"]:
+            break
+    srv.shutdown()
+
+
+def run_window(port=0, open_ui=True):
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    url = "http://127.0.0.1:%d/" % srv.server_address[1]
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    log("Window at " + url)
+    if open_ui:
+        open_window(url)
+    wait_for_window(srv)
+
+
+def selftest(out_file):
+    """Checks a built copy of the app: its pages, its libraries and its data folder. Writes OK or the problems."""
+    problems = []
+    for n in ("ui.html", "widget.html", "guide.html"):
+        try:
+            if len(resource(n)) < 1000:
+                problems.append("%s is empty" % n)
+        except Exception as e:
+            problems.append("%s missing (%s)" % (n, e))
+    if keyring is None:
+        problems.append("keyring missing")
+    else:
+        try:
+            name = type(keyring.get_keyring()).__name__
+            if "fail" in name.lower() or "null" in name.lower():
+                problems.append("no password store (%s)" % name)
+        except Exception as e:
+            problems.append("keyring: %s" % e)
+    for mod in ("requests", "websocket", "webview"):
+        try:
+            __import__(mod)
+        except Exception as e:
+            problems.append("%s: %s" % (mod, e))
+    if os.name == "nt":
+        try:
+            import clr  # noqa: F401  (pythonnet, which the desktop widget needs)
+        except Exception as e:
+            problems.append("pythonnet: %s" % e)
+    try:
+        write_json("selftest.json", {"t": int(time.time())})
+        os.remove(path("selftest.json"))
+    except Exception as e:
+        problems.append("data folder: %s" % e)
+    text = "OK" if not problems else "PROBLEMS:\n" + "\n".join(problems)
+    with open(out_file, "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    return 0 if not problems else 1
+
+
+def at_sign_in():
+    """Store version: Windows starts MoodleHomeworkStartup.exe at sign-in. It does what the settings ask."""
+    s = load_settings()
+    flags = 0x08000000 if os.name == "nt" else 0
+    if s.get("auto_sync"):
+        try:
+            spawn(launch_args("--sync"), creationflags=flags)
+        except OSError as e:
+            log("sign-in sync failed: %s" % e)
+    if s.get("widget", {}).get("autostart"):
+        start_widget()
+
+
+def main():
+    if sys.stdout is None:          # windowed exe: no console
+        sys.stdout = sys.stderr = open(os.devnull, "w")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sync", action="store_true", help="sync without a window")
+    ap.add_argument("--widget", action="store_true", help="open the desktop widget")
+    ap.add_argument("--startup", action="store_true", help="what to do at Windows sign-in (Store version)")
+    ap.add_argument("--selftest", metavar="FILE", help="check a built copy and write the result to FILE")
+    ap.add_argument("--port", type=int, default=0)
+    ap.add_argument("--no-open", action="store_true")
+    a = ap.parse_args()
+    if a.selftest:
+        sys.exit(selftest(a.selftest))
+    detach_from_bundle()
+    clean_temp_files()
+    threading.Thread(target=clean_old_bundles, daemon=True).start()
+    if a.startup or os.path.basename(sys.executable).lower().startswith("moodlehomeworkstartup"):
+        at_sign_in()
+        return
+    if a.sync:
+        sync()
+        return
+    if a.widget:
+        run_widget(a.port)
+        return
+    run_window(a.port, not a.no_open)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        log("crash: " + " ".join(sys.argv[1:]) + "\n" + traceback.format_exc())   # app.log in the data folder
+        raise

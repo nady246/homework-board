@@ -1,0 +1,8 @@
+# Filled in from Partner Center > לוח שיעורי בית > Product identity (Dec 12, 2026).
+# DisplayName is the reserved app name. Change it only if you reserved a different name.
+# Copy each value exactly, with no quotes. Lines starting with # are ignored.
+Name=NadavElmakias.1852995ECB7F3
+Publisher=CN=C6C15DE4-FC7B-4325-87D7-96171C7A7A3D
+PublisherDisplayName=Nadav Elmakias
+DisplayName=לוח שיעורי בית
+Description=Homework and worksheets from your Moodle courses, in one list and a desktop widget.

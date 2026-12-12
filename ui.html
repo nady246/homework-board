@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl" data-style="glass" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>לוח שיעורי בית</title>
+<meta name="claude:search" content="Preview of a desktop homework tracker for university Moodle courses. Lists homework and worksheets per course with a done tick, due-date countdown, course filter chips and three switchable visual styles, each with light and dark mode. Sample data only.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Heebo:wght@400;500;700&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* ---------- three styles x light/dark ---------- */
+:root{--r:14px;--font:"Heebo","Segoe UI",Arial,sans-serif;--sub:#e5484d;--warn:#e38b00;--ok:#2f9e66}
+[data-style=clean][data-mode=light]{--bg:#f5f6f8;--bg2:#f5f6f8;--card:#fff;--ink:#14171c;--muted:#6a7280;--line:#e4e7ec;--accent:#2f6bff;--chip:#eef1f6;--shadow:0 1px 2px rgba(16,24,40,.06)}
+[data-style=clean][data-mode=dark]{--bg:#0f1115;--bg2:#0f1115;--card:#171a20;--ink:#eceef2;--muted:#9097a3;--line:#262a33;--accent:#6b97ff;--chip:#20242c;--shadow:none}
+[data-style=glass]{--font:"Assistant","Segoe UI",Arial,sans-serif;--r:18px}
+[data-style=glass][data-mode=light]{--bg:#dfe9ff;--bg2:radial-gradient(1200px 700px at 90% -10%,#9fd8ff 0,transparent 60%),radial-gradient(900px 600px at -10% 30%,#ffc6e0 0,transparent 55%),radial-gradient(900px 700px at 60% 120%,#b9f3d6 0,transparent 60%),#e8eefc;--card:rgba(255,255,255,.55);--ink:#111827;--muted:#4b5563;--line:rgba(255,255,255,.7);--accent:#0b72e7;--chip:rgba(255,255,255,.6);--shadow:0 8px 30px rgba(30,60,120,.12)}
+[data-style=glass][data-mode=dark]{--bg:#0b1020;--bg2:radial-gradient(1100px 700px at 95% -10%,#1d4ed8 0,transparent 55%),radial-gradient(900px 600px at -10% 40%,#9d174d 0,transparent 50%),radial-gradient(900px 700px at 60% 120%,#047857 0,transparent 55%),#0b1020;--card:rgba(20,26,45,.55);--ink:#eef2ff;--muted:#a5b0c8;--line:rgba(255,255,255,.12);--accent:#7cc4ff;--chip:rgba(255,255,255,.08);--shadow:0 8px 30px rgba(0,0,0,.35)}
+[data-style=bold]{--font:"Rubik","Segoe UI",Arial,sans-serif;--r:20px}
+[data-style=bold][data-mode=light]{--bg:#fff8ef;--bg2:#fff8ef;--card:#fff;--ink:#1b1b1f;--muted:#6b6470;--line:#1b1b1f;--accent:#ff5a36;--chip:#ffe9d6;--shadow:4px 4px 0 #1b1b1f}
+[data-style=bold][data-mode=dark]{--bg:#16131a;--bg2:#16131a;--card:#221d27;--ink:#fbf4ff;--muted:#b3a8bd;--line:#fbf4ff;--accent:#ff7a5c;--chip:#33293a;--shadow:4px 4px 0 #000}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg2);background-attachment:fixed;color:var(--ink);font:15.5px/1.5 var(--font);overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+a{color:inherit;text-decoration:none}
+.glassy{background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+[data-style=glass] .glassy{backdrop-filter:blur(18px) saturate(1.3);-webkit-backdrop-filter:blur(18px) saturate(1.3)}
+[data-style=bold] .glassy{border-width:2px}
+
+/* ---------- header ---------- */
+header{position:sticky;top:0;z-index:10;padding:14px 22px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+[data-style=clean] header{background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+[data-style=glass] header{background:transparent}
+[data-style=bold] header{background:var(--accent);color:#fff;border-bottom:2px solid var(--line)}
+.logo{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:var(--accent);color:#fff;font-weight:800;flex:none}
+[data-style=bold] .logo{background:#fff;color:var(--accent);border:2px solid #1b1b1f}
+h1{font-size:21px;line-height:1.1;margin:0;font-weight:700}
+[data-style=bold] h1{font-weight:800;font-size:23px}
+.sub{font-size:13px;color:var(--muted)}[data-style=bold] header .sub{color:#fff;opacity:.85}
+.grow{flex:1}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:9px 15px;cursor:pointer;display:inline-flex;gap:7px;align-items:center;min-height:40px}
+.btn:hover{filter:brightness(.97)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+[data-style=bold] .btn{border:2px solid #1b1b1f;box-shadow:2px 2px 0 #1b1b1f;background:#fff;color:#1b1b1f;font-weight:600}
+[data-style=bold] .btn.primary{background:#1b1b1f;color:#fff}
+[data-style=glass] .btn{background:var(--chip);backdrop-filter:blur(10px)}
+[data-style=glass] .btn.primary{background:var(--accent);border-color:transparent}
+.btn:disabled{opacity:.6;cursor:default}
+.btn svg{width:17px;height:17px}
+.ico{width:40px;padding:0;justify-content:center}
+
+/* ---------- layout ---------- */
+.wrap{max-width:1180px;margin:0 auto;padding:6px 22px 40px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0 16px}
+.stat{border-radius:var(--r);padding:14px 16px}
+.stat b{display:block;font-size:30px;line-height:1.1;font-weight:700}
+.stat span{font-size:13px;color:var(--muted)}
+.stat.hot b{color:var(--sub)}
+[data-style=bold] .stat:first-child{background:var(--accent);color:#fff}[data-style=bold] .stat:first-child span{color:#fff}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scrollbar-width:thin}
+.chip{flex:none;border:1px solid var(--line);background:var(--chip);border-radius:999px;padding:7px 14px;cursor:pointer;display:inline-flex;gap:8px;align-items:center;white-space:nowrap;min-height:38px}
+.chip .dot{width:9px;height:9px;border-radius:50%}
+.chip .n{font-size:12px;color:var(--muted);font-weight:600}
+.chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}.chip.on .n{color:#fff;opacity:.85}
+[data-style=bold] .chip{border:2px solid var(--line)}[data-style=bold] .chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:4px 0 14px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--chip)}
+.seg button{border:0;background:transparent;padding:8px 13px;cursor:pointer;min-height:38px}
+.seg button.on{background:var(--accent);color:#fff}
+.search{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 12px;min-height:40px;width:220px;font-size:16px}
+select.sel{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:8px 10px;min-height:40px}
+
+/* ---------- items ---------- */
+.group{margin:18px 0 8px;font-size:13px;color:var(--muted);font-weight:600;display:flex;gap:8px;align-items:center}
+.group::after{content:"";flex:1;height:1px;background:var(--line)}
+.list{display:grid;gap:10px}
+.item{border-radius:var(--r);padding:13px 16px;display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;position:relative;overflow:hidden;transition:transform .15s}
+.item::before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:5px;background:var(--cc)}
+[data-style=bold] .item::before{width:9px}
+[data-style=bold] .item:hover{transform:translate(-2px,-2px)}
+.check{width:28px;height:28px;border-radius:50%;border:2px solid var(--muted);background:transparent;cursor:pointer;display:grid;place-items:center;flex:none;padding:0}
+.check svg{width:16px;height:16px;opacity:0}
+.check:hover{border-color:var(--ok)}
+.done .check{background:var(--ok);border-color:var(--ok);color:#fff}.done .check svg{opacity:1}
+.title{font-weight:600;font-size:16px;cursor:pointer}
+.title:hover{color:var(--accent)}
+.done .title{text-decoration:line-through;color:var(--muted);font-weight:400}
+.meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--muted);margin-top:3px;align-items:center}
+.course{display:inline-flex;gap:6px;align-items:center}.course i{width:8px;height:8px;border-radius:50%;background:var(--cc)}
+.tag{padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}
+.tag.s{background:color-mix(in srgb,var(--sub) 14%,transparent);color:var(--sub)}
+.tag.p{background:var(--chip);color:var(--muted)}
+.due{text-align:center;min-width:92px;border-radius:12px;padding:6px 10px;background:var(--chip)}
+.due b{display:block;font-size:15px;line-height:1.2}
+.due span{font-size:12px;color:var(--muted)}
+.due.late{background:color-mix(in srgb,var(--sub) 14%,transparent);color:var(--sub)}.due.late span{color:var(--sub)}
+.due.soon{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}.due.soon span{color:var(--warn)}
+.done .due{opacity:.5}
+.tag.o{background:color-mix(in srgb,#7c5cff 15%,transparent);color:#7c5cff}
+[data-mode=dark] .tag.o{color:#b6a3ff}
+.tag.m{background:var(--chip);color:var(--ink)}
+.acts{display:flex;gap:2px}
+.ab{border:0;background:transparent;width:34px;height:34px;border-radius:10px;cursor:pointer;display:grid;place-items:center;color:var(--muted);padding:0}
+.ab:hover{background:var(--chip);color:var(--ink)}
+.ab svg{width:18px;height:18px}
+.ab.pin.on{color:#f5a524}.ab.pin.on svg{fill:#f5a524}
+.later .title{opacity:.85}
+.mrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.f input[type=date],.f input[type=time],.f input[type=url]{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 11px;font-size:16px;width:100%;color:var(--ink)}
+#mdlg{width:min(520px,95vw)}
+.wcourses{display:flex;flex-wrap:wrap;gap:4px 14px}
+details.donebox summary{cursor:pointer;list-style:none;margin:22px 0 8px;font-size:13px;color:var(--muted);font-weight:600}
+details.donebox summary::-webkit-details-marker{display:none}
+.empty{border-radius:var(--r);padding:44px 20px;text-align:center;color:var(--muted)}
+.banner{border-radius:12px;padding:10px 14px;margin:12px 0;background:color-mix(in srgb,var(--sub) 12%,var(--card));color:var(--sub);font-size:14px}
+.spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media (max-width:640px){.item{grid-template-columns:auto 1fr auto}.due{grid-column:2;justify-self:start;display:flex;gap:6px;align-items:baseline;padding:3px 9px}.search{width:100%}header{padding:12px 14px}.wrap{padding:6px 14px 30px}}
+
+/* ---------- settings ---------- */
+dialog{border:0;padding:0;border-radius:20px;width:min(720px,95vw);max-height:90vh;background:var(--card);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,0,.35)}
+[data-style=glass] dialog{background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(20px)}
+[data-style=bold] dialog{border:2px solid var(--line);box-shadow:8px 8px 0 #1b1b1f}
+dialog::backdrop{background:rgba(10,12,20,.45)}
+.dh{display:flex;align-items:center;padding:16px 20px;border-bottom:1px solid var(--line)}
+.dh h2{margin:0;font-size:18px;flex:1}
+.tabs{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid var(--line);overflow-x:auto}
+.tabs button{border:0;background:none;padding:9px 12px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap;color:var(--muted)}
+.tabs button.on{border-color:var(--accent);color:var(--ink);font-weight:600}
+.pane{display:none;padding:16px 20px;overflow:auto;max-height:58vh}.pane.on{display:block}
+.f{display:grid;gap:5px;margin:10px 0}
+.f label{font-weight:600;font-size:14px}
+.f input[type=text],.f input[type=password],.f select{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:9px 11px;font-size:16px;width:100%}
+.hint{font-size:13px;color:var(--muted)}
+.row{display:flex;gap:10px;align-items:center;margin:10px 0}
+.row input[type=checkbox]{width:19px;height:19px}
+.themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.th{border:2px solid var(--line);border-radius:14px;padding:8px;cursor:pointer;background:none;text-align:start}
+.th.on{border-color:var(--accent);outline:2px solid var(--accent)}
+.th .pv{height:74px;border-radius:9px;margin-bottom:6px;position:relative;overflow:hidden}
+.th .pv i{position:absolute;inset-inline:10px;height:14px;border-radius:5px}
+.th b{font-size:14px}.th small{display:block;color:var(--muted);font-size:12px}
+.modes td{padding:6px 4px}.modes select{border:1px solid var(--line);background:var(--bg);border-radius:9px;padding:6px 8px}
+.df{display:flex;gap:8px;padding:12px 20px;border-top:1px solid var(--line);flex-wrap:wrap}
+.danger{color:var(--sub)}
+input[type=range]{width:100%}
+/* ---------- design preview bar (sample data only) ---------- */
+.pick{display:none;position:relative;z-index:20;background:#111;color:#fff;padding:10px 18px;gap:10px;align-items:center;flex-wrap:wrap;font-family:"Heebo","Segoe UI",sans-serif}
+.pick b{font-weight:700;margin-inline-end:4px}
+.pick button{border:1px solid #555;background:#222;color:#fff;border-radius:999px;padding:6px 14px;cursor:pointer;min-height:36px}
+.pick button.on{background:#fff;color:#111;border-color:#fff;font-weight:700}
+.pick .sep{width:1px;height:22px;background:#444}
+.wprev{display:none;position:fixed;left:18px;bottom:18px;width:300px;height:400px;z-index:15;border:0;background:transparent;filter:drop-shadow(0 12px 30px rgba(0,0,0,.25))}
+.wlabel{display:none;position:fixed;left:18px;bottom:424px;z-index:15;font-size:12px;color:var(--muted);background:var(--card);padding:2px 10px;border-radius:99px;border:1px solid var(--line)}
+@media (max-width:900px){.wprev,.wlabel{display:none!important}}
+</style>
+</head>
+<body>
+<div class="pick" id="pick" role="toolbar" aria-label="בחירת עיצוב">
+  <b>איזה עיצוב?</b>
+  <button data-t="clean">נקי</button><button data-t="glass">זכוכית</button><button data-t="bold">נועז</button>
+  <span class="sep"></span>
+  <button data-m="light">בהיר</button><button data-m="dark">כהה</button>
+</div>
+<span class="wlabel" id="wlabel">הווידג'ט לשולחן העבודה</span>
+<iframe class="wprev" id="wprev" title="תצוגת הווידג'ט" allowtransparency="true"></iframe>
+<header>
+  <div class="logo">ל</div>
+  <div><h1>לוח שיעורי בית</h1><div class="sub" id="meta">&nbsp;</div></div>
+  <span class="grow"></span>
+  <button class="btn primary" id="syncBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>סנכרון</button>
+  <button class="btn" id="widgetBtn" title="ווידג'ט לשולחן העבודה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg>ווידג'ט</button>
+  <button class="btn ico" id="modeBtn" title="בהיר / כהה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  <a class="btn ico" id="helpBtn" href="/guide" target="_blank" title="מדריך" aria-label="מדריך" style="font-weight:700;text-decoration:none">?</a>
+  <button class="btn ico" id="setBtn" title="הגדרות"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+</header>
+
+<div class="wrap">
+  <div id="banner"></div>
+  <div class="stats" id="stats"></div>
+  <div class="chips" id="chips" role="tablist" aria-label="סינון לפי קורס"></div>
+  <div class="tools">
+    <div class="seg" id="kind"><button data-v="all" class="on">הכול</button><button data-v="sub">להגשה</button><button data-v="pr">תרגול</button></div>
+    <select class="sel" id="sort" aria-label="מיון">
+      <option value="smart">מיון: הקרובים קודם</option>
+      <option value="course">מיון: לפי קורס</option>
+      <option value="new">מיון: החדשים קודם</option>
+    </select>
+    <input class="search" id="q" type="search" placeholder="חיפוש..." aria-label="חיפוש">
+    <span class="grow"></span>
+    <button class="btn" id="addBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>הוספת מטלה</button>
+  </div>
+  <div id="list"></div>
+  <div class="hint" id="demoNote" style="margin-top:18px;display:none">תצוגה עם נתוני דוגמה.</div>
+</div>
+
+<dialog id="mdlg">
+  <div class="dh"><h2 id="mTitle">הוספת מטלה</h2><button class="btn ico" id="mClose" aria-label="סגירה">✕</button></div>
+  <div class="pane on" style="max-height:none">
+    <div class="f"><label for="mName">מה צריך לעשות</label><input type="text" id="mName" maxlength="200" placeholder="למשל: לחזור על הרצאה 6"></div>
+    <div class="f"><label for="mCourse">קורס</label><input type="text" id="mCourse" list="mCourses" maxlength="120" placeholder="אפשר לבחור מהרשימה או לכתוב"><datalist id="mCourses"></datalist></div>
+    <div class="mrow">
+      <div class="f"><label for="mDate">תאריך יעד (לא חובה)</label><input type="date" id="mDate"></div>
+      <div class="f"><label for="mTime">שעה</label><input type="time" id="mTime"></div>
+    </div>
+    <label class="row"><input type="checkbox" id="mSub"> להגשה</label>
+    <div class="f"><label for="mLink">קישור (לא חובה)</label><input type="url" id="mLink" dir="ltr" maxlength="1000" placeholder="https://..."><span class="hint">קישור למודל נפתח ב-Chrome עם כניסה אוטומטית, וכל קישור אחר בדפדפן הרגיל.</span></div>
+    <label class="row"><input type="checkbox" id="mPin"> להציג בווידג'ט</label>
+  </div>
+  <div class="hint danger" id="mMsg" style="padding:0 20px"></div>
+  <div class="df">
+    <button class="btn primary" id="mSave">שמירה</button><button class="btn" id="mCancel">ביטול</button>
+    <span class="grow"></span><button class="btn danger" id="mDel">מחיקת המטלה</button>
+  </div>
+</dialog>
+
+<dialog id="dlg">
+  <div class="dh"><h2>הגדרות</h2><button class="btn ico" id="dClose" aria-label="סגירה">✕</button></div>
+  <div class="tabs" id="tabs">
+    <button data-p="acc" class="on">חשבון</button><button data-p="look">עיצוב</button><button data-p="courses">קורסים</button>
+    <button data-p="widget">ווידג'ט</button><button data-p="more">סנכרון ודפדפן</button>
+  </div>
+  <div class="pane on" id="p-acc">
+    <div class="f"><label for="sUser">שם משתמש במודל</label><input type="text" id="sUser" autocomplete="username"></div>
+    <div class="f"><label for="sPw">סיסמה</label><input type="password" id="sPw" autocomplete="current-password"><span class="hint" id="pwHint"></span></div>
+    <p class="hint">הסיסמה נשמרת רק במחשב הזה, במנהל האישורים של Windows, ונשלחת רק למודל.</p>
+  </div>
+  <div class="pane" id="p-look">
+    <div class="themes" id="themes"></div>
+    <div class="f"><label>מצב</label><div class="seg" id="modeSeg"><button data-v="auto">לפי Windows</button><button data-v="light">בהיר</button><button data-v="dark">כהה</button></div></div>
+  </div>
+  <div class="pane" id="p-courses">
+    <p class="hint">"אוטומטי": מטלות הגשה ובחנים ממוחשבים של המודל מסומנים להגשה, וכל השאר תרגול.</p>
+    <table class="modes" id="modes"></table>
+  </div>
+  <div class="pane" id="p-widget">
+    <p class="hint">לוח קטן על שולחן העבודה, מתחת לחלונות הפתוחים, בלי כפתור בשורת המשימות. גוררים אותו מהכותרת, והגובה מתאים את עצמו למשימות. משימה שסימנת בכוכב ☆ ברשימה תופיע בו תמיד ראשונה.</p>
+    <label class="row"><input type="checkbox" id="wFill"> להשלים עם המשימות הקרובות (בלי זה רואים רק משימות שסימנת בכוכב)</label>
+    <div class="f"><label for="wCount">כמה משימות להציג: <span id="wCountV"></span></label><input type="range" id="wCount" min="3" max="15"></div>
+    <div class="f"><label>מאילו קורסים להשלים</label><div class="wcourses" id="wCourses"></div><span class="hint">בלי סימון בכלל: מכל הקורסים.</span></div>
+    <label class="row"><input type="checkbox" id="wSub"> להשלים רק עם משימות להגשה</label>
+    <div class="f"><label for="wWidth">רוחב: <span id="wWidthV"></span></label><input type="range" id="wWidth" min="260" max="520" step="10"></div>
+    <div class="f"><label for="wScale">גודל טקסט: <span id="wScaleV"></span></label><input type="range" id="wScale" min="80" max="140" step="5"></div>
+    <label class="row"><input type="checkbox" id="wTop"> תמיד מעל החלונות (בלי זה הווידג'ט יושב על שולחן העבודה)</label>
+    <label class="row"><input type="checkbox" id="wAuto"> לפתוח את הווידג'ט בכניסה ל-Windows</label>
+  </div>
+  <div class="pane" id="p-more">
+    <label class="row"><input type="checkbox" id="sAuto"> לסנכרן כל 3 שעות כשהמחשב דולק, וגם בכניסה ל-Windows</label>
+    <label class="row"><input type="checkbox" id="sChrome"> לפתוח מטלות ב-Chrome כשאני כבר מחובר למודל</label>
+    <p class="hint">המטלות נפתחות בחלון Chrome נפרד ששמור לאפליקציה. האפליקציה מתחברת בשבילך עם הפרטים השמורים ומעבירה אותך ישר לדף המטלה.</p>
+    <div class="f"><label for="sUrl">Google Sheets (לא חובה): כתובת ה-Web app</label><input type="text" id="sUrl" dir="ltr" placeholder="https://script.google.com/macros/s/.../exec"></div>
+    <div class="f"><label for="sKey">קוד חיבור לגיליון</label><input type="password" id="sKey" dir="ltr"><span class="hint" id="keyHint"></span></div>
+  </div>
+  <div class="hint danger" id="dMsg" style="padding:0 20px"></div>
+  <div class="df">
+    <button class="btn primary" id="dSave">שמירה</button><button class="btn" id="dCancel">ביטול</button>
+    <span class="grow"></span>
+    <button class="btn" id="dSheet">ניתוק הגיליון</button><button class="btn danger" id="dForget">מחיקת כל הפרטים</button>
+  </div>
+</dialog>
+
+<script>
+{
+const TOKEN = "__TOKEN__";
+const DEMO = TOKEN.startsWith("__");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const THEMES = [
+  {id:"clean", name:"נקי", note:"שקט וחד, כרטיסים לבנים"},
+  {id:"glass", name:"זכוכית", note:"רקע צבעוני, כרטיסים שקופים"},
+  {id:"bold", name:"נועז", note:"צבעים חזקים וקווים עבים"}
+];
+let S = null, view = {course:"", kind:"all", sort:"smart", q:""};
+try { Object.assign(view, JSON.parse(localStorage.getItem("mh-view") || "{}")); } catch (e) {}
+const saveView = () => { try { localStorage.setItem("mh-view", JSON.stringify(view)); } catch (e) {} };
+
+/* ---------- demo data (preview only) ---------- */
+const now = Date.now() / 1000, D = 86400;
+let demo = {
+  items: [
+    {key:"cm:1", course:"משוואות דיפרנציאליות חלקיות", name:"תרגיל בית 9: משוואת החום", type:"מטלת הגשה", submit:true, due:now+1.4*D, status:"פתוח", first_seen:now-2*D, done:false},
+    {key:"cm:2", course:"משוואות דיפרנציאליות חלקיות", name:"תרגיל בית 8: הפרדת משתנים", type:"מטלת הגשה", submit:true, due:now-1*D, status:"עבר המועד", first_seen:now-9*D, done:false},
+    {key:"cm:3", course:"דינמיקה", name:"דף תרגילים 4", type:"קובץ", submit:false, due:0, status:"", first_seen:now-3*D, done:false},
+    {key:"cm:4", course:"דינמיקה", name:"דף בית 5: גוף קשיח", type:"קובץ", submit:false, due:0, status:"", first_seen:now-1*D, done:false},
+    {key:"cm:5", course:"תרמודינמיקה", name:"תרגיל בית 6", type:"קובץ", submit:false, due:0, status:"", first_seen:now-6*D, done:true},
+    {key:"cm:6", course:"תרמודינמיקה", name:"תרגיל בית 9", type:"מטלת הגשה", submit:false, due:now+5*D, status:"פתוח", first_seen:now-0.2*D, done:false},
+    {key:"cm:7", course:"טכנולוגיות ייצור", name:"דף 3", type:"קובץ", submit:false, due:0, status:"", first_seen:now-4*D, done:false},
+    {key:"cm:8", course:"פיזיקה 2ב", name:"תרגול עצמי 3", type:"תיקייה", submit:false, due:0, status:"", first_seen:now-10*D, done:true},
+    {key:"cm:9", course:"משוואות דיפרנציאליות חלקיות", name:"תרגיל בית 10", type:"מטלת הגשה", submit:true, due:now+9*D, opens:now+2.3*D, status:"ייפתח", first_seen:now-0.1*D, done:false},
+    {key:"m:demo1", course:"דינמיקה", name:"לחזור על הרצאה 6 לפני הבוחן", type:"ידני", manual:true, submit:false, due:now+2*D, url:"", status:"פתוח", first_seen:now-0.5*D, done:false}
+  ],
+  courses:["משוואות דיפרנציאליות חלקיות","דינמיקה","תרמודינמיקה","טכנולוגיות ייצור","פיזיקה 2ב"],
+  last_sync: now - 1500, last_ok: true, last_result: "", syncing: false, step: "",
+  settings: {username:"demo", has_password:true, course_modes:{}, sheet_url:"", has_sheet_key:false, auto_sync:true,
+             theme:"glass", mode:"auto", chrome_login:true,
+             widget:{count:6, scale:100, width:330, on_top:false, only_submit:false, autostart:false, fill:true, courses:[]}},
+  keyring_ok:true, demo:true
+};
+try { const t = JSON.parse(localStorage.getItem("mh-demo-look") || "null"); if (t) Object.assign(demo.settings, t); } catch (e) {}
+
+async function api(p, body) {
+  if (DEMO) {
+    if (p === "/api/state") return JSON.parse(JSON.stringify(demo));
+    if (p === "/api/done") { const x = demo.items.find(i => i.key === body.key); if (x) x.done = body.done; return {ok:true}; }
+    if (p === "/api/settings") { for (const k of ["theme","mode","widget","chrome_login","auto_sync"]) if (k in body) demo.settings[k] = body[k];
+      try { localStorage.setItem("mh-demo-look", JSON.stringify({theme:demo.settings.theme, mode:demo.settings.mode})); } catch (e) {} return {ok:true}; }
+    if (p === "/api/open" || p === "/api/widget") return {ok:true, note:"בתצוגה הזו אין חיבור למודל."};
+    if (p === "/api/pin") { const x = demo.items.find(i => i.key === body.key); if (x) x.pinned = body.on; return {ok:true}; }
+    if (p === "/api/manual") { if (!String(body.name || "").trim()) return {ok:false, error:"צריך לכתוב שם למטלה."};
+      let x = demo.items.find(i => i.key === body.key);
+      if (!x) { x = {key:"m:" + Math.random().toString(16).slice(2, 8), manual:true, type:"ידני", first_seen:Date.now() / 1000, done:false, status:"פתוח"}; demo.items.push(x); }
+      Object.assign(x, {name:body.name, course:body.course || "אישי", due:body.due || 0, submit:!!body.submit, url:body.link || ""}); return {ok:true, key:x.key}; }
+    if (p === "/api/manual/delete") { demo.items = demo.items.filter(i => i.key !== body.key); return {ok:true}; }
+    return {ok:true};
+  }
+  const r = await fetch(p, {method: body === undefined ? "GET" : "POST", headers: {"X-Token": TOKEN, "Content-Type": "application/json"},
+                           body: body === undefined ? undefined : JSON.stringify(body)});
+  return r.json();
+}
+
+/* ---------- look ---------- */
+const mq = matchMedia("(prefers-color-scheme: dark)");
+function applyLook() {
+  const s = S ? S.settings : {theme:"glass", mode:"auto"};
+  const mode = s.mode === "auto" || !s.mode ? (mq.matches ? "dark" : "light") : s.mode;
+  document.documentElement.dataset.style = s.theme || "glass";
+  document.documentElement.dataset.mode = mode;
+  const mb = $("modeBtn"); if (mb) mb.title = s.mode === "auto" || !s.mode ? "בהיר / כהה (כרגע לפי Windows)" : "בהיר / כהה (כרגע קבוע, לחיצה נוספת חוזרת לפי Windows)";
+}
+mq.addEventListener("change", applyLook);
+
+/* ---------- helpers ---------- */
+function hue(name) { let h = 0; for (const c of name) h = (h * 31 + c.codePointAt(0)) % 360; return h; }
+const cc = name => `hsl(${hue(name)} 70% ${document.documentElement.dataset.mode === "dark" ? 62 : 48}%)`;
+function ago(t) {
+  if (!t) return "עוד לא סונכרן";
+  const m = Math.round((Date.now() / 1000 - t) / 60);
+  if (m < 1) return "סונכרן עכשיו";
+  if (m < 60) return `סונכרן לפני ${m} דק׳`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `סונכרן לפני ${h} שע׳` : "סונכרן ב-" + new Date(t * 1000).toLocaleDateString("he-IL");
+}
+function dueInfo(x) {
+  if (!x.due) return null;
+  const d = new Date(x.due * 1000), diff = x.due - Date.now() / 1000;
+  const date = d.toLocaleDateString("he-IL", {weekday:"short", day:"numeric", month:"numeric"}) + " " + d.toLocaleTimeString("he-IL", {hour:"2-digit", minute:"2-digit"});
+  if (diff < 0) return {cls:"late", big:"באיחור", small:date};
+  const days = Math.floor(diff / 86400), hrs = Math.floor(diff / 3600);
+  if (hrs < 24) return {cls:"soon", big: hrs < 1 ? "פחות משעה" : `${hrs} שעות`, small:date};
+  if (days < 3) return {cls:"soon", big: days === 1 ? "מחר" : `${days} ימים`, small:date};
+  return {cls:"", big:`${days} ימים`, small:date};
+}
+const isLater = x => !!(x.opens && x.opens > Date.now() / 1000);
+const whenText = t => { const d = new Date(t * 1000); return d.toLocaleDateString("he-IL", {weekday:"short", day:"numeric", month:"numeric"}) + " " + d.toLocaleTimeString("he-IL", {hour:"2-digit", minute:"2-digit"}); };
+function allCourses() { const c = S.courses.slice(); S.items.forEach(x => { if (x.course && !c.includes(x.course)) c.push(x.course); }); return c; }
+function sorter(mode) {
+  return (a, b) => {
+    if (mode === "new") return (b.first_seen - a.first_seen);
+    if (mode === "course") return a.course.localeCompare(b.course, "he") || (a.submit === b.submit ? 0 : a.submit ? -1 : 1) || (b.first_seen - a.first_seen);
+    const oa = isLater(a), ob = isLater(b);
+    if (oa !== ob) return oa ? 1 : -1;
+    const la = !!(a.status === "עבר המועד" || (a.manual && a.due && a.due < Date.now() / 1000)), lb = !!(b.status === "עבר המועד" || (b.manual && b.due && b.due < Date.now() / 1000));
+    if (la !== lb) return la ? -1 : 1;
+    const da = a.due || 9e15, db = b.due || 9e15;
+    if (da !== db) return da - db;
+    if (a.submit !== b.submit) return a.submit ? -1 : 1;
+    return b.first_seen - a.first_seen;
+  };
+}
+
+/* ---------- render ---------- */
+function render() {
+  applyLook();
+  drawPick();
+  if (!S) return;
+  $("demoNote").style.display = S.demo ? "block" : "none";
+  $("meta").innerHTML = S.syncing ? `<span class="spin"></span> ${esc(stepHe(S.step))}` : esc(ago(S.last_sync));
+  $("syncBtn").disabled = S.syncing;
+  $("banner").innerHTML = S.last_ok === false ? `<div class="banner">${esc(S.last_result)}</div>` : "";
+  if (!S.settings.username || !S.settings.has_password) {
+    $("stats").innerHTML = ""; $("chips").innerHTML = "";
+    $("list").innerHTML = `<div class="empty glassy"><h2 style="margin:0 0 6px">ברוך הבא</h2>כדי להתחיל, מכניסים בהגדרות שם משתמש וסיסמה של המודל.<br><br><button class="btn primary" id="startBtn">פתיחת ההגדרות</button></div>`;
+    $("startBtn").onclick = openSettings; return;
+  }
+  const all = S.items, open = all.filter(x => !x.done);
+  const late = open.filter(x => x.status === "עבר המועד" || (x.manual && x.due && x.due < Date.now() / 1000)).length;
+  const week = open.filter(x => x.due && x.due - Date.now() / 1000 < 7 * 86400 && x.due > Date.now() / 1000).length;
+  $("stats").innerHTML = [
+    [open.filter(x => x.submit).length, "להגשה, עוד לא בוצעו", ""],
+    [week, "מועדי הגשה השבוע", ""],
+    [open.filter(x => !x.submit).length, "תרגול פתוח", ""],
+    [late, "באיחור", late ? "hot" : ""]
+  ].map(([n, l, c]) => `<div class="stat glassy ${c}"><b>${n}</b><span>${l}</span></div>`).join("");
+
+  const counts = {}; open.forEach(x => counts[x.course] = (counts[x.course] || 0) + 1);
+  const courses = allCourses();
+  if (view.course && !courses.includes(view.course)) view.course = "";
+  $("chips").innerHTML = `<button class="chip ${view.course ? "" : "on"}" data-c="">כל הקורסים <span class="n">${open.length}</span></button>` +
+    courses.map(c => `<button class="chip ${view.course === c ? "on" : ""}" data-c="${esc(c)}"><span class="dot" style="background:${cc(c)}"></span>${esc(c)} <span class="n">${counts[c] || 0}</span></button>`).join("");
+  document.querySelectorAll("#kind button").forEach(b => b.classList.toggle("on", b.dataset.v === view.kind));
+  $("sort").value = view.sort;
+
+  let it = all.slice();
+  if (view.course) it = it.filter(x => x.course === view.course);
+  if (view.kind === "sub") it = it.filter(x => x.submit);
+  if (view.kind === "pr") it = it.filter(x => !x.submit);
+  const q = view.q.trim().toLowerCase();
+  if (q) it = it.filter(x => (x.name + " " + x.course).toLowerCase().includes(q));
+  const todo = it.filter(x => !x.done).sort(sorter(view.sort)), done = it.filter(x => x.done).sort(sorter("new"));
+  if (!it.length) { $("list").innerHTML = `<div class="empty glassy">${S.last_sync ? "אין כאן משימות." : "לוחצים על סנכרון כדי להביא את הרשימה מהמודל."}</div>`; return; }
+  $("list").innerHTML =
+    (todo.length ? `<div class="list">${todo.map(card).join("")}</div>` : `<div class="empty glassy">כל המשימות כאן בוצעו.</div>`) +
+    (done.length ? `<details class="donebox"><summary>בוצעו (${done.length}) ▾</summary><div class="list">${done.map(card).join("")}</div></details>` : "");
+}
+const STAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>';
+const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>';
+function card(x) {
+  const d = dueInfo(x), later = isLater(x);
+  return `<div class="item glassy ${x.done ? "done" : ""} ${later ? "later" : ""}" style="--cc:${cc(x.course)}">
+    <button class="check" data-k="${esc(x.key)}" aria-label="${x.done ? "בטל סימון" : "סמן כבוצע"}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5L20 7"/></svg></button>
+    <div><div class="title" data-open="${esc(x.key)}" role="link" tabindex="0">${esc(x.name)}</div>
+      <div class="meta"><span class="course"><i></i>${esc(x.course)}</span><span class="tag ${x.submit ? "s" : "p"}">${x.submit ? "להגשה" : "תרגול"}</span>${x.manual ? `<span class="tag m">הוספת ידנית</span>` : `<span>${esc(x.type)}</span>`}${later ? `<span class="tag o" title="המשימה מתוזמנת ועוד לא נפתחה במודל">נפתח ב-${esc(whenText(x.opens))}</span>` : ""}${x.status && !["עבר המועד", "ייפתח", "פתוח", "באיחור", "הושלם"].includes(x.status) ? `<span>${esc(x.status)}</span>` : ""}</div></div>
+    <div class="acts">${x.done ? "" : `<button class="ab pin ${x.pinned ? "on" : ""}" data-pin="${esc(x.key)}" title="${x.pinned ? "מוצגת בווידג'ט. לחיצה מורידה אותה" : "להציג בווידג'ט"}" aria-pressed="${x.pinned ? "true" : "false"}">${STAR}</button>`}${x.manual ? `<button class="ab" data-edit="${esc(x.key)}" title="עריכה">${PEN}</button>` : ""}</div>
+    ${d ? `<div class="due ${d.cls}"><b>${esc(d.big)}</b><span>${esc(d.small)}</span></div>` : `<div></div>`}
+  </div>`;
+}
+function stepHe(s) {
+  const m = {"signing in":"מתחבר למודל...", "reading courses":"קורא את הקורסים...", "sending to the sheet":"שולח לגיליון..."};
+  if (m[s]) return m[s];
+  const r = /reading course (\d+) of (\d+)/.exec(s || "");
+  return r ? `קורא קורס ${r[1]} מתוך ${r[2]}...` : "מסנכרן...";
+}
+
+
+/* ---------- design preview bar (sample data only) ---------- */
+function drawPick() {
+  if (!DEMO || !S) return;
+  $("pick").style.display = "flex"; $("helpBtn").style.display = "none";
+  if (innerWidth > 900) { $("wprev").style.display = "block"; $("wlabel").style.display = "block"; }
+  const st = document.documentElement.dataset;
+  document.querySelectorAll("#pick [data-t]").forEach(b => b.classList.toggle("on", b.dataset.t === st.style));
+  document.querySelectorAll("#pick [data-m]").forEach(b => b.classList.toggle("on", b.dataset.m === st.mode));
+  const src = "widget.html?theme=" + st.style + "&mode=" + st.mode;
+  if ($("wprev").getAttribute("src") !== src) $("wprev").setAttribute("src", src);
+}
+$("pick").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.t) { S.settings.theme = b.dataset.t; await api("/api/settings", {theme:b.dataset.t}); }
+  if (b.dataset.m) { S.settings.mode = b.dataset.m; await api("/api/settings", {mode:b.dataset.m}); }
+  render();
+});
+
+/* ---------- actions ---------- */
+async function load() { S = await api("/api/state"); render(); }
+let polling = false;
+async function poll() { if (polling) return; polling = true; while (S && S.syncing) { await new Promise(r => setTimeout(r, 1500)); await load(); } polling = false; }
+function toast(t) { $("banner").innerHTML = `<div class="banner" style="color:var(--ink);background:var(--chip)">${esc(t)}</div>`; setTimeout(() => render(), 4000); }
+
+$("chips").addEventListener("click", e => { const b = e.target.closest(".chip"); if (!b) return; view.course = b.dataset.c; saveView(); render(); });
+$("kind").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; view.kind = b.dataset.v; saveView(); render(); });
+$("sort").addEventListener("change", e => { view.sort = e.target.value; saveView(); render(); });
+$("q").addEventListener("input", e => { view.q = e.target.value; render(); });
+$("list").addEventListener("click", async e => {
+  const c = e.target.closest(".check");
+  if (c) { const x = S.items.find(i => i.key === c.dataset.k); if (x) { x.done = !x.done; render(); await api("/api/done", {key:x.key, done:x.done}); } return; }
+  const pn = e.target.closest("[data-pin]");
+  if (pn) { const x = S.items.find(i => i.key === pn.dataset.pin); if (x) { x.pinned = !x.pinned; render(); await api("/api/pin", {key:x.key, on:x.pinned}); } return; }
+  const ed = e.target.closest("[data-edit]");
+  if (ed) { openManual(S.items.find(i => i.key === ed.dataset.edit)); return; }
+  const t = e.target.closest("[data-open]");
+  if (t) { const r = await api("/api/open", {key:t.dataset.open}); if (r && r.note) toast(r.note); }
+});
+
+/* ---------- tasks added by hand ---------- */
+let mKey = "";
+const pad = n => String(n).padStart(2, "0");
+function openManual(x) {
+  mKey = x ? x.key : "";
+  $("mTitle").textContent = x ? "עריכת מטלה" : "הוספת מטלה";
+  $("mName").value = x ? x.name : ""; $("mCourse").value = x ? x.course : (view.course || "");
+  if (x && x.due) { const d = new Date(x.due * 1000); $("mDate").value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; $("mTime").value = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+  else { $("mDate").value = ""; $("mTime").value = ""; }
+  $("mSub").checked = x ? !!x.submit : false; $("mLink").value = x ? (x.url || "") : ""; $("mPin").checked = x ? !!x.pinned : false;
+  $("mDel").style.display = x ? "" : "none"; $("mMsg").textContent = "";
+  $("mCourses").innerHTML = allCourses().map(c => `<option value="${esc(c)}">`).join("");
+  $("mdlg").showModal(); setTimeout(() => $("mName").focus(), 50);
+}
+$("addBtn").onclick = () => openManual(null);
+$("mClose").onclick = $("mCancel").onclick = () => $("mdlg").close();
+$("mSave").onclick = async () => {
+  let due = 0;
+  if ($("mDate").value) { const [y, mo, d] = $("mDate").value.split("-").map(Number); const [h, mi] = ($("mTime").value || "23:59").split(":").map(Number); due = Math.round(new Date(y, mo - 1, d, h, mi).getTime() / 1000); }
+  const r = await api("/api/manual", {key:mKey, name:$("mName").value, course:$("mCourse").value, due, submit:$("mSub").checked, link:$("mLink").value.trim()});
+  if (!r.ok) { $("mMsg").textContent = r.error || "השמירה נכשלה"; return; }
+  const was = mKey ? !!(S.items.find(i => i.key === mKey) || {}).pinned : false;
+  if ($("mPin").checked !== was) await api("/api/pin", {key:r.key, on:$("mPin").checked});
+  $("mdlg").close(); await load();
+};
+let delArmed = false;
+$("mDel").onclick = async () => {
+  if (!delArmed) { delArmed = true; $("mDel").textContent = "ללחוץ שוב כדי למחוק"; setTimeout(() => { delArmed = false; $("mDel").textContent = "מחיקת המטלה"; }, 4000); return; }
+  delArmed = false; $("mDel").textContent = "מחיקת המטלה";
+  await api("/api/manual/delete", {key:mKey}); $("mdlg").close(); await load();
+};
+$("list").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.open) e.target.click(); });
+$("syncBtn").onclick = async () => { await api("/api/sync", {}); await load(); poll(); };
+$("widgetBtn").onclick = async () => { const r = await api("/api/widget", {}); if (r && r.note) toast(r.note); };
+$("modeBtn").onclick = async () => {
+  // switches to the other mode; switching back to what Windows shows goes back to following Windows
+  const next = document.documentElement.dataset.mode === "dark" ? "light" : "dark";
+  const win = mq.matches ? "dark" : "light";
+  S.settings.mode = next === win ? "auto" : next; render(); await api("/api/settings", {mode:S.settings.mode});
+};
+
+/* ---------- settings dialog ---------- */
+let draft = null;
+function openSettings() {
+  const s = S.settings; draft = {theme:s.theme || "glass", mode:s.mode || "auto"};
+  $("sUser").value = s.username || ""; $("sPw").value = "";
+  $("pwHint").textContent = s.has_password ? "שמורה. משאירים ריק כדי לא לשנות." : "";
+  $("sUrl").value = s.sheet_url || ""; $("sKey").value = "";
+  $("keyHint").textContent = s.has_sheet_key ? "שמור. משאירים ריק כדי לא לשנות." : "";
+  $("sAuto").checked = !!s.auto_sync; $("sChrome").checked = s.chrome_login !== false;
+  const w = s.widget || {};
+  $("wCount").value = w.count || 6; $("wScale").value = w.scale || 100; $("wWidth").value = w.width || 330;
+  $("wTop").checked = !!w.on_top; $("wSub").checked = !!w.only_submit; $("wAuto").checked = !!w.autostart; $("wFill").checked = w.fill !== false;
+  const wc = w.courses || [];
+  $("wCourses").innerHTML = allCourses().map(c => `<label class="row" style="margin:4px 0"><input type="checkbox" data-wc="${esc(c)}" ${wc.includes(c) ? "checked" : ""}> ${esc(c)}</label>`).join("") || `<span class="hint">הקורסים יופיעו כאן אחרי הסנכרון הראשון.</span>`;
+  rangeLabels();
+  $("dMsg").textContent = S.keyring_ok ? "" : "אין גישה למנהל האישורים של Windows, ולכן אי אפשר לשמור סיסמה.";
+  $("modes").innerHTML = S.courses.length ? S.courses.map(c => {
+    const v = (s.course_modes || {})[c] || "auto";
+    return `<tr><td><span class="course"><i style="background:${cc(c)}"></i>${esc(c)}</span></td><td><select data-c="${esc(c)}">` +
+      [["auto","אוטומטי"],["submit","הכול להגשה"],["practice","הכול תרגול"]].map(o => `<option value="${o[0]}" ${o[0] === v ? "selected" : ""}>${o[1]}</option>`).join("") + `</select></td></tr>`;
+  }).join("") : `<tr><td class="hint">הקורסים יופיעו כאן אחרי הסנכרון הראשון.</td></tr>`;
+  drawThemes();
+  $("dlg").showModal();
+}
+function rangeLabels() { $("wCountV").textContent = $("wCount").value; $("wScaleV").textContent = $("wScale").value + "%"; $("wWidthV").textContent = $("wWidth").value + " פיקסלים"; }
+["wCount","wScale","wWidth"].forEach(id => $(id).addEventListener("input", rangeLabels));
+function drawThemes() {
+  const pv = {
+    clean: ["#f5f6f8", "#fff", "#2f6bff", "#14171c", "#e4e7ec"],
+    glass: ["linear-gradient(135deg,#9fd8ff,#ffc6e0,#b9f3d6)", "rgba(255,255,255,.6)", "#0b72e7", "#111827", "rgba(255,255,255,.8)"],
+    bold:  ["#fff8ef", "#fff", "#ff5a36", "#1b1b1f", "#1b1b1f"]
+  };
+  const pvd = {
+    clean: ["#0f1115", "#171a20", "#6b97ff", "#eceef2", "#262a33"],
+    glass: ["linear-gradient(135deg,#1d4ed8,#9d174d,#047857)", "rgba(20,26,45,.6)", "#7cc4ff", "#eef2ff", "rgba(255,255,255,.15)"],
+    bold:  ["#16131a", "#221d27", "#ff7a5c", "#fbf4ff", "#fbf4ff"]
+  };
+  const dark = document.documentElement.dataset.mode === "dark";
+  $("themes").innerHTML = THEMES.map(t => { const [bg, card, acc, ink, line] = (dark ? pvd : pv)[t.id];
+    return `<button class="th ${draft.theme === t.id ? "on" : ""}" data-t="${t.id}"><div class="pv" style="background:${bg}">
+      <i style="top:10px;background:${acc};width:40%"></i><i style="top:32px;background:${card};border:1px solid ${line}"></i><i style="top:52px;background:${card};border:1px solid ${line};width:70%"></i></div>
+      <b>${t.name}</b><small>${t.note}</small></button>`; }).join("");
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === draft.mode));
+}
+$("themes").addEventListener("click", e => { const b = e.target.closest(".th"); if (!b) return; draft.theme = b.dataset.t; S.settings.theme = draft.theme; applyLook(); drawThemes(); });
+$("modeSeg").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; draft.mode = b.dataset.v; S.settings.mode = draft.mode; applyLook(); drawThemes(); });
+$("tabs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "p-" + b.dataset.p)); });
+const closeDlg = async () => { $("dlg").close(); await load(); };
+$("dClose").onclick = closeDlg; $("dCancel").onclick = closeDlg;
+$("dSave").onclick = async () => {
+  const modes = {}; document.querySelectorAll("#modes select").forEach(s => modes[s.dataset.c] = s.value);
+  const first = !S.settings.has_password;
+  const r = await api("/api/settings", {
+    username:$("sUser").value, password:$("sPw").value, sheet_url:$("sUrl").value, sheet_key:$("sKey").value,
+    course_modes:modes, auto_sync:$("sAuto").checked, chrome_login:$("sChrome").checked, theme:draft.theme, mode:draft.mode,
+    widget:{count:+$("wCount").value, scale:+$("wScale").value, width:+$("wWidth").value, on_top:$("wTop").checked, only_submit:$("wSub").checked, autostart:$("wAuto").checked,
+            fill:$("wFill").checked, courses:[...document.querySelectorAll("#wCourses [data-wc]")].filter(c => c.checked).map(c => c.dataset.wc)}
+  });
+  if (!r.ok) { $("dMsg").textContent = r.error || "השמירה נכשלה"; return; }
+  $("dlg").close(); await load(); if (r.note) toast(r.note);
+  if (first && S.settings.has_password) { await api("/api/sync", {}); await load(); poll(); }
+};
+$("dSheet").onclick = async () => { await api("/api/settings", {remove_sheet:true}); closeDlg(); };
+let forgetArmed = false;
+$("dForget").onclick = async () => {
+  if (!forgetArmed) { forgetArmed = true; $("dForget").textContent = "ללחוץ שוב כדי למחוק"; setTimeout(() => { forgetArmed = false; $("dForget").textContent = "מחיקת כל הפרטים"; }, 4000); return; }
+  await api("/api/forget", {}); closeDlg();
+};
+$("setBtn").onclick = openSettings;
+
+if (!DEMO) { setInterval(() => api("/api/ping", {}).catch(() => {}), 5000); api("/api/ping", {}); }
+setInterval(() => { if (!S || !S.syncing) load(); }, 60000);
+$("q").value = view.q || "";
+load().then(poll);
+}
+</script>
+</body>
+</html>

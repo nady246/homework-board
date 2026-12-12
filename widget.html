@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl" data-style="glass" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>משימות קרובות</title>
+<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Heebo:wght@400;500;700&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--r:16px;--font:"Heebo","Segoe UI",Arial,sans-serif;--sub:#e5484d;--warn:#e38b00;--ok:#2f9e66;--z:1;--op:#7c5cff}
+[data-style=clean][data-mode=light]{--bgc:245,246,248;--card:#fff;--ink:#14171c;--muted:#6a7280;--line:#e4e7ec;--accent:#2f6bff;--chip:#eef1f6}
+[data-style=clean][data-mode=dark]{--bgc:18,20,25;--card:#1d2027;--ink:#eceef2;--muted:#9097a3;--line:#2b303a;--accent:#6b97ff;--chip:#262a33}
+[data-style=glass]{--font:"Assistant","Segoe UI",Arial,sans-serif;--r:20px}
+[data-style=glass][data-mode=light]{--bgc:232,238,252;--card:rgba(255,255,255,.55);--ink:#111827;--muted:#4b5563;--line:rgba(255,255,255,.75);--accent:#0b72e7;--chip:rgba(255,255,255,.6)}
+[data-style=glass][data-mode=dark]{--bgc:17,22,40;--card:rgba(255,255,255,.1);--ink:#f3f6ff;--muted:#b9c2d6;--line:rgba(255,255,255,.16);--accent:#7cc4ff;--chip:rgba(255,255,255,.08)}
+[data-style=bold]{--font:"Rubik","Segoe UI",Arial,sans-serif;--r:18px}
+[data-style=bold][data-mode=light]{--bgc:255,248,239;--card:#fff;--ink:#1b1b1f;--muted:#6b6470;--line:#1b1b1f;--accent:#ff5a36;--chip:#ffe9d6}
+[data-style=bold][data-mode=dark]{--bgc:22,19,26;--card:#221d27;--ink:#fbf4ff;--muted:#b3a8bd;--line:#fbf4ff;--accent:#ff7a5c;--chip:#33293a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;overflow:hidden;background:rgb(var(--bgc))}
+body{font:calc(14px * var(--z))/1.4 var(--font);color:var(--ink)}
+button{font:inherit;color:inherit}
+/* the window itself is the panel: solid, sized to its content, corners rounded by Windows */
+.panel{background:rgb(var(--bgc));display:flex;flex-direction:column;max-height:900px;overflow:hidden}
+.preview .panel{border-radius:var(--r);border:1px solid var(--line)}
+[data-style=glass][data-mode=light] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(159,216,255,.65),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(255,198,224,.55),transparent 70%)}
+[data-style=glass][data-mode=dark] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(37,99,235,.33),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(190,24,93,.26),transparent 70%)}
+[data-style=bold] .panel{border:2px solid var(--line)}
+/* Windows moves the window from the header by itself (app-region), so dragging stays smooth */
+.head{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;cursor:default;user-select:none;app-region:drag;-webkit-app-region:drag}
+.head button{app-region:no-drag;-webkit-app-region:no-drag}
+[data-style=bold] .head{background:var(--accent);color:#fff;border-bottom:2px solid var(--line)}
+.head h1{font-size:calc(15px * var(--z));margin:0;font-weight:700;flex:1}
+.head .sub{font-size:calc(11.5px * var(--z));color:var(--muted);font-weight:400}
+[data-style=bold] .head .sub{color:#fff;opacity:.85}
+.ib{border:0;background:transparent;width:28px;height:28px;border-radius:8px;cursor:pointer;display:grid;place-items:center;opacity:.75;flex:none}
+.ib:hover{background:var(--chip);opacity:1}
+[data-style=bold] .ib:hover{background:rgba(255,255,255,.2)}
+.ib svg{width:15px;height:15px}
+.list{overflow-y:auto;min-height:0;flex:0 1 auto;padding:2px 10px 10px;display:flex;flex-direction:column;gap:7px;scrollbar-width:thin}
+.it{display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;padding:8px 10px;border-radius:12px;background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden}
+[data-style=bold] .it{border-width:2px;box-shadow:2px 2px 0 var(--line)}
+.it::before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:4px;background:var(--cc)}
+.ck{width:20px;height:20px;border-radius:50%;border:2px solid var(--muted);background:transparent;cursor:pointer;padding:0;display:grid;place-items:center}
+.ck:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,transparent)}
+.t{font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t:hover{color:var(--accent)}
+.m{font-size:calc(11.5px * var(--z));color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m b{color:var(--sub);font-weight:700}
+.m .star{color:#f5a524}
+.op{font-size:calc(11px * var(--z));font-weight:700;padding:3px 7px;border-radius:999px;white-space:nowrap;color:var(--op);background:color-mix(in srgb,var(--op) 15%,transparent)}
+.it.later{opacity:.8}
+.d{font-size:calc(12px * var(--z));font-weight:700;padding:3px 8px;border-radius:999px;background:var(--chip);white-space:nowrap}
+.d.late{color:var(--sub);background:color-mix(in srgb,var(--sub) 14%,transparent)}
+.d.soon{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.empty{text-align:center;color:var(--muted);padding:16px 14px 18px}
+.foot{font-size:calc(11px * var(--z));color:var(--muted);padding:0 12px 8px;display:flex;gap:6px}
+.fade{animation:f .25s ease}
+@keyframes f{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="panel" id="panel">
+  <div class="head" id="head" title="גוררים מכאן כדי להזיז">
+    <div style="flex:1"><h1>המשימות הקרובות</h1><div class="sub" id="sub"></div></div>
+    <button class="ib" id="refresh" title="סנכרון"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
+    <button class="ib" id="pin" title="תמיד מעל"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 17v5M5 17h14l-2-6V5h1V3H6v2h1v6z"/></svg></button>
+    <button class="ib" id="close" title="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+{
+const TOKEN = "__TOKEN__";
+const DEMO = TOKEN.startsWith("__");
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const now = () => Date.now() / 1000, D = 86400;
+let S = null;
+const demo = {items:[
+  {key:"1", course:"משוואות דיפרנציאליות חלקיות", name:"תרגיל בית 9: משוואת החום", submit:true, due:now()+1.4*D, status:"פתוח", first_seen:0, done:false, pinned:true},
+  {key:"2", course:"משוואות דיפרנציאליות חלקיות", name:"תרגיל בית 8", submit:true, due:now()-D, status:"עבר המועד", first_seen:0, done:false},
+  {key:"3", course:"תרמודינמיקה", name:"תרגיל בית 9", submit:false, due:now()+5*D, status:"פתוח", first_seen:0, done:false},
+  {key:"6", course:"משוואות דיפרנציאליות חלקיות", name:"תרגיל בית 10", submit:true, due:now()+9*D, opens:now()+2.3*D, status:"ייפתח", first_seen:0, done:false},
+  {key:"m:1", course:"דינמיקה", name:"לחזור על הרצאה 6", submit:false, due:now()+2*D, status:"פתוח", first_seen:0, done:false, manual:true},
+  {key:"5", course:"טכנולוגיות ייצור", name:"דף 3", submit:false, due:0, status:"", first_seen:now()-3*D, done:false}
+], last_sync:now()-1500, syncing:false, settings:{theme:"glass", mode:"auto", widget:{count:6, scale:100, width:330, on_top:false, only_submit:false, fill:true, courses:[]}}};
+
+async function api(p, body) {
+  if (DEMO) { if (p === "/api/state") { const st = JSON.parse(JSON.stringify(demo)); try { const q = new URLSearchParams(location.search); if (q.get("theme")) st.settings.theme = q.get("theme"); if (q.get("mode")) st.settings.mode = q.get("mode"); } catch (e) {} return st; }
+    if (p === "/api/done") { const x = demo.items.find(i => i.key === body.key); if (x) x.done = body.done; }
+    if (p === "/api/pin") { const x = demo.items.find(i => i.key === body.key); if (x) x.pinned = body.on; } return {ok:true}; }
+  const r = await fetch(p, {method: body === undefined ? "GET" : "POST", headers:{"X-Token": TOKEN, "Content-Type":"application/json"}, body: body === undefined ? undefined : JSON.stringify(body)});
+  return r.json();
+}
+const hasApi = () => window.pywebview && window.pywebview.api;
+const mq = matchMedia("(prefers-color-scheme: dark)");
+mq.addEventListener("change", () => render());
+function hue(n) { let h = 0; for (const c of n) h = (h * 31 + c.codePointAt(0)) % 360; return h; }
+function due(x) {
+  if (!x.due) return null;
+  const diff = x.due - now();
+  if (diff < 0 || x.status === "עבר המועד") return {c:"late", t:"באיחור"};
+  const h = Math.floor(diff / 3600), d = Math.floor(diff / D);
+  if (h < 24) return {c:"soon", t: h < 1 ? "עוד פחות משעה" : `עוד ${h} שע׳`};
+  if (d < 3) return {c:"soon", t: d === 1 ? "מחר" : `עוד ${d} ימים`};
+  return {c:"", t: new Date(x.due * 1000).toLocaleDateString("he-IL", {day:"numeric", month:"numeric"})};
+}
+const fmt = t => new Date(t * 1000).toLocaleString("he-IL", {day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit"});
+const later = x => x.opens && x.opens > now();
+function order(a, b) {
+  if (later(a) !== later(b)) return later(a) ? 1 : -1;
+  const la = !!(a.status === "עבר המועד" || (a.due && a.due < now())), lb = !!(b.status === "עבר המועד" || (b.due && b.due < now()));
+  if (la !== lb) return la ? -1 : 1;
+  const da = a.due || 9e15, db = b.due || 9e15;
+  if (da !== db) return da - db;
+  if (a.submit !== b.submit) return a.submit ? -1 : 1;
+  return b.first_seen - a.first_seen;
+}
+let lastTop = null, lastFit = "";
+function pick(w) {
+  let open = S.items.filter(x => !x.done);
+  const pinned = open.filter(x => x.pinned).sort(order);
+  if (w.fill === false) return {list: pinned, total: pinned.length};
+  let rest = open.filter(x => !x.pinned);
+  if (w.only_submit) rest = rest.filter(x => x.submit);
+  if (w.courses && w.courses.length) rest = rest.filter(x => w.courses.includes(x.course));
+  rest.sort(order);
+  const all = pinned.concat(rest);
+  return {list: all.slice(0, Math.max(w.count || 6, pinned.length)), total: all.length};
+}
+function render() {
+  if (!S) return;
+  const st = S.settings, w = st.widget || {};
+  const mode = st.mode === "auto" || !st.mode ? (mq.matches ? "dark" : "light") : st.mode;
+  document.documentElement.dataset.style = st.theme || "glass";
+  document.documentElement.dataset.mode = mode;
+  document.documentElement.style.setProperty("--z", (w.scale || 100) / 100);
+  $("pin").style.opacity = w.on_top ? 1 : "";
+  $("pin").title = w.on_top ? "תמיד מעל החלונות: פועל" : "תמיד מעל החלונות: כבוי (הווידג'ט יושב על שולחן העבודה)";
+  if (lastTop !== !!w.on_top && hasApi()) { lastTop = !!w.on_top; window.pywebview.api.set_on_top(lastTop); }
+  const {list, total} = pick(w);
+  const light = mode === "light";
+  $("sub").textContent = S.syncing ? "מסנכרן..." : total ? `${total} פתוחות` : "";
+  const emptyMsg = !S.last_sync && !S.items.length ? "פותחים את האפליקציה ומסנכרנים פעם ראשונה."
+    : w.fill === false ? "עוד לא בחרת משימות לווידג'ט. מסמנים כוכב ליד משימה באפליקציה." : "אין משימות פתוחות. כל הכבוד!";
+  $("list").innerHTML = list.length ? list.map(x => {
+    const d = later(x) ? null : due(x);
+    return `<div class="it${later(x) ? " later" : ""}" style="--cc:hsl(${hue(x.course)} 70% ${light ? 48 : 62}%)">
+      <button class="ck" data-k="${esc(x.key)}" title="סמן כבוצע"></button>
+      <div><div class="t" data-o="${esc(x.key)}" title="${esc(x.name)}">${esc(x.name)}</div>
+        <div class="m">${x.pinned ? '<span class="star" title="נבחרה לווידג\'ט">★</span> ' : ""}${x.submit ? "<b>להגשה</b> · " : ""}${esc(x.course)}</div></div>
+      ${later(x) ? `<span class="op" title="המשימה מתוזמנת ועוד לא נפתחה">נפתח ${esc(fmt(x.opens))}</span>` : d ? `<span class="d ${d.c}">${esc(d.t)}</span>` : "<span></span>"}</div>`;
+  }).join("") : `<div class="empty">${emptyMsg}</div>`;
+  const t = S.last_sync ? Math.round((now() - S.last_sync) / 60) : null;
+  $("foot").textContent = t === null ? "" : t < 60 ? `עודכן לפני ${t} דק׳` : `עודכן לפני ${Math.round(t / 60)} שע׳`;
+  fit();
+}
+/* the window takes the size of its content: one call only when the size really changes */
+function fit() {
+  if (!hasApi() || !S) return;
+  const w = S.settings.widget || {};
+  const width = Math.round((w.width || 330) * (w.scale || 100) / 100);
+  if (Math.abs(document.documentElement.clientWidth - width) > 1) document.body.style.width = width + "px";
+  const h = Math.ceil($("panel").getBoundingClientRect().height);
+  const key = width + "x" + h;
+  if (key === lastFit) return;
+  lastFit = key;
+  window.pywebview.api.fit(width, h);
+}
+window.addEventListener("pywebviewready", () => { lastTop = null; render(); });
+async function load() { try { S = await api("/api/state"); render(); } catch (e) {} }
+$("list").addEventListener("click", async e => {
+  const c = e.target.closest(".ck");
+  if (c) { const x = S.items.find(i => i.key === c.dataset.k); if (x) { x.done = true; render(); api("/api/done", {key:x.key, done:true}).catch(() => {}); } return; }
+  const o = e.target.closest("[data-o]");
+  if (o) { o.style.opacity = .5; setTimeout(() => o.style.opacity = "", 900); api("/api/open", {key:o.dataset.o}).catch(() => {}); }
+});
+$("refresh").onclick = async () => { S.syncing = true; render(); await api("/api/sync", {}); await load(); const iv = setInterval(async () => { await load(); if (!S.syncing) clearInterval(iv); }, 2000); };
+$("pin").onclick = () => { const w = S.settings.widget; w.on_top = !w.on_top; render(); if (!hasApi()) api("/api/settings", {widget:{on_top:w.on_top}}).catch(() => {}); };
+$("close").onclick = () => { if (hasApi()) window.pywebview.api.close(); else window.close(); };
+if (DEMO && window.parent !== window) document.body.classList.add("preview");
+/* Normally Windows moves the window from the header by itself (app-region above), and these events never
+   reach the page. On an older WebView2 that can't, this moves it instead: one request at a time, never a flood. */
+{
+  const head = $("head");
+  let drag = null, busy = false, want = null;
+  const send = async () => {
+    if (busy || !want) return;
+    const [x, y] = want; want = null; busy = true;
+    try { await window.pywebview.api.move(x, y); } catch (e) {}
+    busy = false; if (want) send();
+  };
+  head.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || e.target.closest("button") || !hasApi()) return;
+    drag = {sx: e.screenX, sy: e.screenY, wx: window.screenX, wy: window.screenY};
+    head.setPointerCapture(e.pointerId);
+  });
+  head.addEventListener("pointermove", e => {
+    if (!drag) return;
+    want = [drag.wx + e.screenX - drag.sx, drag.wy + e.screenY - drag.sy]; send();
+  });
+  const end = () => { drag = null; };
+  head.addEventListener("pointerup", end); head.addEventListener("pointercancel", end);
+}
+if (!DEMO) { setInterval(() => api("/api/ping", {}).catch(() => {}), 5000); api("/api/ping", {}); }
+setInterval(load, 30000);
+window.addEventListener("focus", load);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+load();
+}
+</script>
+</body>
+</html>
