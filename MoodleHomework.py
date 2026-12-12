@@ -1633,8 +1633,7 @@ def widget_native_setup():
 
 
 def widget_webview_setup(win):
-    """On the UI thread (WebView2 objects work only there): lets the page's header move the window
-    natively (CSS app-region: drag, no Python per mouse move), and watches for WebView2 process failures.
+    """On the UI thread (WebView2 objects work only there): watches for WebView2 process failures.
     Asynchronous: the calling thread does not wait."""
     from System import Action       # pythonnet, part of pywebview on Windows
     form = win.native
@@ -1650,19 +1649,15 @@ def widget_webview_setup(win):
                 core.ProcessFailed += widget_process_failed
             except Exception as e:
                 log("widget: cannot watch WebView2 processes: %s" % e)
-            settings = core.Settings
-            if not hasattr(settings, "IsNonClientRegionSupportEnabled"):
-                log("native drag not available: this WebView2 SDK has no IsNonClientRegionSupportEnabled")
-                return
-            if not settings.IsNonClientRegionSupportEnabled:
-                settings.IsNonClientRegionSupportEnabled = True
-                core.Reload()           # the setting applies from the next page load
-            WIDGET["native_drag"] = True
+            # Not used: IsNonClientRegionSupportEnabled. In this window (a borderless WinForms form hosting
+            # WebView2 as a child window) it makes WebView2 take the press on the header, but nothing then
+            # moves the window, so the widget could not be dragged at all (found with real mouse input).
+            # The page instead calls api.drag() once on pointerdown, and Windows runs its own move loop.
+            WIDGET["native_drag"] = False
         except Exception as e:
             log("native drag not available: %s" % e)
         finally:
-            dlog("webview setup on the UI thread %.1f ms, native drag %s" % ((time.perf_counter() - t) * 1000,
-                                                                         WIDGET.get("native_drag")))
+            dlog("webview setup on the UI thread %.1f ms" % ((time.perf_counter() - t) * 1000))
     try:
         form.BeginInvoke(Action(on_ui))
     except Exception as e:

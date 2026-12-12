@@ -26,9 +26,7 @@ button{font:inherit;color:inherit}
 [data-style=glass][data-mode=light] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(159,216,255,.65),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(255,198,224,.55),transparent 70%)}
 [data-style=glass][data-mode=dark] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(37,99,235,.33),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(190,24,93,.26),transparent 70%)}
 [data-style=bold] .panel{border:2px solid var(--line)}
-/* Windows moves the window from the header by itself (app-region), so dragging stays smooth */
-.head{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;cursor:default;user-select:none;app-region:drag;-webkit-app-region:drag}
-.head button{app-region:no-drag;-webkit-app-region:no-drag}
+.head{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;cursor:default;user-select:none}
 [data-style=bold] .head{background:var(--accent);color:#fff;border-bottom:2px solid var(--line)}
 .head h1{font-size:calc(15px * var(--z));margin:0;font-weight:700;flex:1}
 .head .sub{font-size:calc(11.5px * var(--z));color:var(--muted);font-weight:400}
@@ -182,9 +180,8 @@ $("refresh").onclick = async () => { S.syncing = true; render(); await api("/api
 $("pin").onclick = () => { const w = S.settings.widget; w.on_top = !w.on_top; render(); if (!hasApi()) api("/api/settings", {widget:{on_top:w.on_top}}).catch(() => {}); };
 $("close").onclick = () => { if (hasApi()) window.pywebview.api.close(); else window.close(); };
 if (DEMO && window.parent !== window) document.body.classList.add("preview");
-/* Normally Windows moves the window from the header by itself (app-region above), and these events never
-   reach the page. If that is not available, one call when the header is pressed hands the drag to
-   Windows (as if the title bar were dragged). Nothing is sent per mouse move. */
+/* Dragging: one call when the header is pressed hands the drag to Windows (as if the title bar were
+   dragged), and Windows moves the window itself. Nothing is sent per mouse move. */
 {
   const head = $("head");
   head.addEventListener("pointerdown", e => {
