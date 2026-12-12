@@ -21,6 +21,8 @@ task page opens already signed in.
 Your password and the sheet's connection key are kept in Windows Credential
 Manager (keyring). Everything else is in %APPDATA%\\MoodleHomework.
 """
+import time as _time
+_T0 = _time.time()                  # process start, for the widget startup timings (--debug-widget)
 import argparse
 import html
 import json
@@ -44,7 +46,7 @@ except ImportError:
     keyring = None
 
 APP = "MoodleHomework"
-VERSION = "2.1.2"
+VERSION = "2.1.3"
 BASE_URL = "https://moodle.bgu.ac.il/moodle"
 KEYRING_SERVICE = "moodle-homework-app"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) moodle-homework-app"
@@ -76,6 +78,8 @@ if PACKAGE:
     # outside the package) would not see. The package's own LocalCache folder is the same for everyone.
     DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Packages", PACKAGE,
                             "LocalCache", APP)
+if os.environ.get("MH_DATA_DIR"):   # development only: run from source against a separate data folder
+    DATA_DIR = os.environ["MH_DATA_DIR"]
 TASK_NAME = "Moodle Homework sync"
 
 # ---------- homework detection (same rules as the sheet) ----------
@@ -200,6 +204,93 @@ def log(msg):
             print(line, flush=True)
         except Exception:
             pass
+
+
+# ---------- widget diagnostics (--debug-widget) ----------
+DEBUG = {"on": False, "probes": 0, "max": 0.0, "stalls": [], "marks": {}}
+
+
+def dlog(msg):
+    if DEBUG["on"]:
+        log("[dbg +%.3fs] %s" % (time.time() - _T0, msg))
+
+
+def dmark(name):
+    """Startup milestone, logged once with the time since the process started."""
+    if DEBUG["on"] and name not in DEBUG["marks"]:
+        DEBUG["marks"][name] = round(time.time() - _T0, 3)
+        dlog("startup: %s" % name)
+
+
+def timed(label):
+    """Logs how long each call takes when --debug-widget is on."""
+    import functools
+
+    def deco(fn):
+        @functools.wraps(fn)            # keeps the signature: pywebview reads it to build the JS functions
+        def wrapper(*a, **k):
+            if not DEBUG["on"]:
+                return fn(*a, **k)
+            t = time.perf_counter()
+            try:
+                return fn(*a, **k)
+            finally:
+                dlog("%s %.1f ms [%s]" % (label, (time.perf_counter() - t) * 1000, threading.current_thread().name))
+        return wrapper
+    return deco
+
+
+def thread_stacks():
+    names = {t.ident: t.name for t in threading.enumerate()}
+    return "\n".join("--- thread %s (%s)\n%s" % (names.get(tid, "?"), tid, "".join(traceback.format_stack(fr)))
+                     for tid, fr in sys._current_frames().items())
+
+
+def ui_watchdog(form):
+    """Every 500 ms asks the widget's UI thread to run an empty function and times how long it takes.
+    Over 1 s: faulthandler (a C thread, works even while something holds the GIL) dumps every Python
+    thread's stack to widget-stacks.txt, and the Python stacks go to app.log when the stall ends."""
+    import faulthandler
+    from System import Action       # pythonnet
+    stacks = open(path("widget-stacks.txt"), "a", encoding="utf-8")
+    try:
+        while WIDGET["window"] is not None:
+            done = threading.Event()
+            t0 = time.perf_counter()
+            faulthandler.dump_traceback_later(1.0, repeat=False, file=stacks)
+            try:
+                form.BeginInvoke(Action(done.set))
+            except Exception as e:
+                faulthandler.cancel_dump_traceback_later()
+                dlog("watchdog stopped: %s" % e)
+                return
+            late = None
+            while not done.wait(0.25):
+                if WIDGET["window"] is None:
+                    faulthandler.cancel_dump_traceback_later()
+                    return
+                if late is None and time.perf_counter() - t0 > 1.0:
+                    late = thread_stacks()
+            faulthandler.cancel_dump_traceback_later()
+            d = time.perf_counter() - t0
+            DEBUG["probes"] += 1
+            DEBUG["max"] = max(DEBUG["max"], d)
+            DEBUG["step_max"] = max(DEBUG.get("step_max", 0.0), d)
+            if d > 0.25:
+                DEBUG["stalls"].append(round(d, 3))
+            if d > 1.0:
+                log("[dbg] UI STALL %.2f s (faulthandler stacks in widget-stacks.txt)\n%s" % (d, late or ""))
+            elif d > 0.1:
+                dlog("UI delay %.0f ms" % (d * 1000))
+            time.sleep(0.5)
+    finally:
+        stacks.close()
+
+
+def watchdog_summary():
+    s = DEBUG["stalls"]
+    return "probes=%d max=%.0f ms  >250ms=%d  >1s=%d" % (DEBUG["probes"], DEBUG["max"] * 1000,
+                                                       len(s), len([x for x in s if x > 1.0]))
 
 
 WIDGET_DEFAULTS = {"count": 6, "scale": 100, "width": 330, "on_top": False, "only_submit": False,
@@ -520,21 +611,52 @@ def parse_activity_block(block):
 
 
 def parse_course_page(m, course, page, items, seen):
-    for part in re.split(r'(?=<li[^>]*\bid="section-\d+")', page):
+    t_start = time.perf_counter()
+    tm = {"split": 0.0, "section": 0.0, "acts": 0.0, "blocks": 0.0, "worst_step": 0.0}
+    t = time.perf_counter()
+    parts = re.split(r'(?=<li[^>]*\bid="section-\d+")', page)
+    tm["split"] = time.perf_counter() - t
+    for part in parts:
+        t = time.perf_counter()
         sec = (re.match(r'<li[^>]*(?:data-sectionname|aria-label)="([^"]*)"', part) or
                re.search(r'class="[^"]*sectionname[^"]*"[^>]*>([\s\S]*?)</h3>', part))
+        tm["section"] += time.perf_counter() - t
         section = text(sec.group(1)) if sec else ""
-        acts = list(re.finditer(r'<li[^>]*class="[^"]*\bactivity\b[^"]*\bmodtype_(\w+)[^"]*"[^>]*id="module-(\d+)"'
-                                r'[\s\S]*?<span class="instancename">([\s\S]*?)<(?:span|/span)', part))
+        acts, last = [], time.perf_counter()
+        t_acts = last
+        for mm in re.finditer(r'<li[^>]*class="[^"]*\bactivity\b[^"]*\bmodtype_(\w+)[^"]*"[^>]*id="module-(\d+)"'
+                              r'[\s\S]*?<span class="instancename">([\s\S]*?)<(?:span|/span)', part):
+            now_ = time.perf_counter()
+            tm["worst_step"] = max(tm["worst_step"], now_ - last)   # one search step = GIL held without a break
+            last = now_
+            acts.append(mm)
+        end_ = time.perf_counter()
+        tm["worst_step"] = max(tm["worst_step"], end_ - last)        # the last, failing search
+        tm["acts"] += end_ - t_acts
         for j, mm in enumerate(acts):
             if mm.group(2) in seen:
                 continue
             seen.add(mm.group(2))
             block = part[mm.end():acts[j + 1].start() if j + 1 < len(acts) else len(part)]
+            t = time.perf_counter()
             opens, due = parse_activity_block(block)
+            tm["blocks"] += time.perf_counter() - t
             items.append({"cmid": mm.group(2), "modname": mm.group(1), "course": course["name"],
                           "section": section, "name": text(mm.group(3)), "opens": opens, "due": due,
                           "url": "%s/mod/%s/view.php?id=%s" % (m.base, mm.group(1), mm.group(2))})
+    if os.environ.get("MH_SAVE_PAGES"):     # development only: keep pages to time the parser offline
+        try:
+            os.makedirs(os.environ["MH_SAVE_PAGES"], exist_ok=True)
+            fn = os.path.join(os.environ["MH_SAVE_PAGES"], "c%s-%d.html" % (course.get("id"), len(page)))
+            with open(fn, "w", encoding="utf-8") as f:
+                f.write(page)
+        except OSError:
+            pass
+    dlog("parse %s: %d KB, %d sections, %.0f ms (split %.0f, section %.0f, activities %.0f, dates %.0f; "
+         "longest single regex step %.0f ms)" % (course.get("id"), len(page) // 1024, len(parts),
+                                                (time.perf_counter() - t_start) * 1000, tm["split"] * 1000,
+                                                tm["section"] * 1000, tm["acts"] * 1000, tm["blocks"] * 1000,
+                                                tm["worst_step"] * 1000))
 
 
 def section_links(page, course_id):
@@ -634,6 +756,7 @@ def sheet_post(url, key, payload):
 SYNC = {"running": False, "step": ""}
 
 
+@timed("sync()")
 def sync(base_url=None):
     """Signs in, reads every course, updates state.json. Returns a short result line."""
     with STATE_LOCK:
@@ -666,6 +789,7 @@ def _sync(base_url):
     except requests.RequestException as e:
         raise RuntimeError("no connection to Moodle (%s)" % e.__class__.__name__)
     SYNC["step"] = "reading courses"
+    dlog("sync: signed in, mode=%s" % m.mode)
     courses = get_courses(m)
     try:
         events = get_events(m)
@@ -1331,6 +1455,10 @@ def widget_hwnd():
         return 0
 
 
+def widget_hwnd_cached():
+    return widget_hwnd()
+
+
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED = 0x1, 0x2, 0x4, 0x10, 0x20
 HWND_TOPMOST, HWND_NOTOPMOST, HWND_BOTTOM = -1, -2, 1
 
@@ -1405,6 +1533,7 @@ def enable_native_drag():
 
 class WidgetApi:
     """Called from the widget page (pywebview js_api). Each call runs on its own thread."""
+    @timed("api.fit")
     def fit(self, w, h):
         """Sets the window to the size of the page content (CSS pixels), keeping its top-left corner."""
         hwnd = widget_hwnd()
@@ -1419,6 +1548,7 @@ class WidgetApi:
         except Exception as e:
             log("widget fit: %s" % e)
 
+    @timed("api.move")
     def move(self, x, y):
         """Fallback drag for an older WebView2: moves the window (CSS pixels) without waiting on its thread."""
         hwnd = widget_hwnd()
@@ -1433,6 +1563,7 @@ class WidgetApi:
         except Exception as e:
             log("widget move: %s" % e)
 
+    @timed("api.set_on_top")
     def set_on_top(self, on):
         with WRITE_LOCK:
             s = load_settings()
@@ -1441,6 +1572,7 @@ class WidgetApi:
                 write_json("settings.json", s)
         widget_level()
 
+    @timed("api.close")
     def close(self):
         win = WIDGET["window"]
         if win:
@@ -1486,6 +1618,101 @@ def windows_dark():
         return False
 
 
+def _monitors():
+    import ctypes
+    from ctypes import wintypes
+    out = []
+    proto = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                               wintypes.LPARAM)
+
+    def cb(h, dc, r, l):
+        out.append((r.contents.left, r.contents.top, r.contents.right, r.contents.bottom))
+        return 1
+    ctypes.windll.user32.EnumDisplayMonitors(0, 0, proto(cb), 0)
+    return out
+
+
+def widget_bench(win):
+    """--debug-bench (development): scripted actions while the watchdog runs, so the stalls can be
+    measured without a person at the computer. Logs the worst UI delay of each step."""
+    import ctypes
+    from ctypes import wintypes
+    results = []
+
+    def step(name, fn):
+        DEBUG["step_max"] = 0.0
+        n0 = len(DEBUG["stalls"])
+        t = time.perf_counter()
+        dlog("BENCH >>> %s" % name)
+        note = ""
+        try:
+            note = fn() or ""
+        except Exception as e:
+            note = "error: %s" % e
+        new = DEBUG["stalls"][n0:]
+        r = "%s: %.1f s, worst UI delay %.0f ms, delays>250ms %d, stalls>1s %d %s" % (
+            name, time.perf_counter() - t, DEBUG["step_max"] * 1000, len(new), len([x for x in new if x > 1]), note)
+        results.append(r)
+        log("[dbg] BENCH " + r)
+
+    def idle():
+        time.sleep(6)
+
+    def drag_fallback():
+        # exactly what widget.html 2.1.2 does when native drag is off: one api.move at a time, for 4 s
+        win.evaluate_js("""(async () => { const x0 = window.screenX, y0 = window.screenY, t = Date.now(); let i = 0;
+            while (Date.now() - t < 4000) { const a = i / 8;
+              try { await window.pywebview.api.move(x0 + Math.round(60 * Math.sin(a)), y0 + Math.round(30 * Math.cos(a))); } catch (e) {}
+              i++; }
+            try { await window.pywebview.api.move(x0, y0); } catch (e) {}
+            window.__benchMoves = i; })()""")
+        time.sleep(6)
+        return "(%s bridge moves)" % win.evaluate_js("window.__benchMoves || 0")
+
+    def other_monitor():
+        hwnd = widget_hwnd_cached()
+        u = _user32()
+        r = wintypes.RECT()
+        u.GetWindowRect(hwnd, ctypes.byref(r))
+        cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        mons = _monitors()
+        other = [m for m in mons if not (m[0] <= cx < m[2] and m[1] <= cy < m[3])]
+        if not other:
+            return "(only one monitor)"
+        m = other[0]
+        flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+        u.SetWindowPos(hwnd, 0, (m[0] + m[2]) // 2 - 150, (m[1] + m[3]) // 2 - 200, 0, 0, flags)
+        time.sleep(4)
+        u.SetWindowPos(hwnd, 0, r.left, r.top, 0, 0, flags)
+        time.sleep(4)
+        return "(%d monitors)" % len(mons)
+
+    def refresh():
+        st = path("state.json")
+        m0 = os.path.getmtime(st) if os.path.exists(st) else 0
+        win.evaluate_js("document.getElementById('refresh').click()")
+        t = time.time()
+        while time.time() - t < 300 and (os.path.getmtime(st) if os.path.exists(st) else 0) == m0:
+            time.sleep(0.5)
+        last, quiet = os.path.getmtime(st), time.time()
+        while time.time() - t < 300 and time.time() - quiet < 6:
+            time.sleep(0.5)
+            if os.path.getmtime(st) != last:
+                last, quiet = os.path.getmtime(st), time.time()
+        res = read_json("state.json", {})
+        return "(sync %.0f s: %s)" % (last - t, res.get("last_result", ""))
+
+    time.sleep(3)
+    for name, fn in (("idle", idle), ("drag through the bridge", drag_fallback),
+                     ("move to the other monitor and back", other_monitor), ("refresh (sync)", refresh),
+                     ("idle after", idle)):
+        if os.environ.get("MH_BENCH_SKIP") and name.split()[0] in os.environ["MH_BENCH_SKIP"].split(","):
+            continue
+        step(name, fn)
+    log("[dbg] BENCH summary\n  " + "\n  ".join(results) + "\n  total: " + watchdog_summary())
+    win.destroy()
+
+
 def run_widget(port=0):
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     port = srv.server_address[1]
@@ -1525,16 +1752,25 @@ def run_widget(port=0):
     WIDGET["window"] = win
     ready = {"setup": False, "drag": False}
 
+    @timed("event shown")
     def on_shown(*_):
+        dmark("window shown")
         if not ready["setup"]:
             ready["setup"] = True
             widget_native_setup()
+            if DEBUG["on"]:
+                threading.Thread(target=ui_watchdog, args=(win.native,), name="watchdog", daemon=True).start()
 
+    @timed("event loaded")
     def on_loaded(*_):
+        dmark("page loaded")
         if not ready["drag"]:
             ready["drag"] = True
             enable_native_drag()
+            if DEBUG.get("bench"):
+                threading.Thread(target=widget_bench, args=(win,), name="bench", daemon=True).start()
 
+    @timed("event moved")
     def on_moved(*_):
         GEOM["dirty"] = time.time()
 
@@ -1542,7 +1778,11 @@ def run_widget(port=0):
     win.events.loaded += on_loaded
     win.events.moved += on_moved
     threading.Thread(target=geom_saver, daemon=True).start()
+    dmark("webview.start")
     webview.start(private_mode=False, storage_path=path("widget-webview"))
+    if DEBUG["on"]:
+        log("[dbg] widget closed. startup marks (s since process start): %s. watchdog: %s"
+            % (json.dumps(DEBUG["marks"]), watchdog_summary()))
     WIDGET["window"] = None
     srv.shutdown()
     try:
@@ -1573,7 +1813,25 @@ class Handler(BaseHTTPRequestHandler):
     def _authed(self):
         return secrets.compare_digest(self.headers.get("X-Token", ""), TOKEN)
 
+    def _timed(self, fn):
+        if not DEBUG["on"]:
+            return fn()
+        t = time.perf_counter()
+        try:
+            return fn()
+        finally:
+            p = self.path.partition("?")[0]
+            if p == "/api/state":
+                dmark("page asked for its data (/api/state)")
+            dlog("http %s %s %.1f ms" % (self.command, p, (time.perf_counter() - t) * 1000))
+
     def do_GET(self):
+        return self._timed(self._do_get)
+
+    def do_POST(self):
+        return self._timed(self._do_post)
+
+    def _do_get(self):
         p, _, q = self.path.partition("?")
         try:
             if p == "/":
@@ -1599,7 +1857,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, public_state())
         self._send(404, {"ok": False})
 
-    def do_POST(self):
+    def _do_post(self):
         if not self._authed():
             return self._send(403, {"ok": False})
         try:
@@ -1740,7 +1998,12 @@ def main():
     ap.add_argument("--selftest", metavar="FILE", help="check a built copy and write the result to FILE")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--debug-widget", action="store_true", help="widget: log UI-thread stalls and timings to app.log")
+    ap.add_argument("--debug-bench", action="store_true", help=argparse.SUPPRESS)   # development
     a = ap.parse_args()
+    if a.debug_widget or a.debug_bench:
+        DEBUG["on"], DEBUG["bench"] = True, a.debug_bench
+        dmark("imports done, arguments read")
     if a.selftest:
         sys.exit(selftest(a.selftest))
     detach_from_bundle()
