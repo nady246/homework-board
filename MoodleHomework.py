@@ -38,12 +38,38 @@ import traceback
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-import requests
 
-try:
-    import keyring
-except ImportError:
-    keyring = None
+
+class _LazyModule:
+    """Imports a module the first time it is used. The widget never needs requests or keyring to start,
+    and importing them costs a few hundred ms (and holds the GIL while it runs)."""
+    def __init__(self, name):
+        self._name, self._mod = name, None
+
+    def __getattr__(self, attr):
+        if self._mod is None:
+            import importlib
+            self._mod = importlib.import_module(self._name)
+        return getattr(self._mod, attr)
+
+
+requests = _LazyModule("requests")
+_KEYRING = {"mod": None, "tried": False}
+
+
+def _keyring():
+    """The keyring module, imported on first use, or None when it is missing."""
+    if not _KEYRING["tried"]:
+        _KEYRING["tried"] = True
+        try:
+            import keyring
+            _KEYRING["mod"] = keyring
+        except ImportError:
+            _KEYRING["mod"] = None
+    return _KEYRING["mod"]
+
+
+ROLE = {"widget": False}    # True in the desktop widget's process
 
 APP = "MoodleHomework"
 VERSION = "2.1.3"
@@ -247,17 +273,22 @@ def thread_stacks():
 
 
 def ui_watchdog(form):
-    """Every 500 ms asks the widget's UI thread to run an empty function and times how long it takes.
-    Over 1 s: faulthandler (a C thread, works even while something holds the GIL) dumps every Python
-    thread's stack to widget-stacks.txt, and the Python stacks go to app.log when the stall ends."""
+    """Every 500 ms asks the widget's UI thread to run an empty Python function and times the whole cycle.
+    Two kinds of stall are caught: the UI thread busy in native code (the probe waits in its queue), and
+    another Python thread holding the GIL (then nothing Python runs: not the probe, not this thread, and
+    not the UI thread's next event handler). A cycle more than 1 s late is a stall. faulthandler's C
+    timer stays armed across the whole cycle, so it dumps every thread's stack to widget-stacks.txt even
+    while the GIL is held."""
     import faulthandler
     from System import Action       # pythonnet
     stacks = open(path("widget-stacks.txt"), "a", encoding="utf-8")
+    period = 0.5
     try:
         while WIDGET["window"] is not None:
+            t_cycle = time.perf_counter()
+            faulthandler.dump_traceback_later(period + 1.0, repeat=False, file=stacks)
+            time.sleep(period)
             done = threading.Event()
-            t0 = time.perf_counter()
-            faulthandler.dump_traceback_later(1.0, repeat=False, file=stacks)
             try:
                 form.BeginInvoke(Action(done.set))
             except Exception as e:
@@ -265,24 +296,25 @@ def ui_watchdog(form):
                 dlog("watchdog stopped: %s" % e)
                 return
             late = None
+            t_post = time.perf_counter()
             while not done.wait(0.25):
                 if WIDGET["window"] is None:
                     faulthandler.cancel_dump_traceback_later()
                     return
-                if late is None and time.perf_counter() - t0 > 1.0:
-                    late = thread_stacks()
+                if late is None and time.perf_counter() - t_post > 1.0:
+                    late = thread_stacks()          # UI thread stuck while the GIL is free
             faulthandler.cancel_dump_traceback_later()
-            d = time.perf_counter() - t0
+            d = time.perf_counter() - t_cycle - period  # how late this cycle finished
             DEBUG["probes"] += 1
             DEBUG["max"] = max(DEBUG["max"], d)
             DEBUG["step_max"] = max(DEBUG.get("step_max", 0.0), d)
             if d > 0.25:
                 DEBUG["stalls"].append(round(d, 3))
             if d > 1.0:
-                log("[dbg] UI STALL %.2f s (faulthandler stacks in widget-stacks.txt)\n%s" % (d, late or ""))
+                log("[dbg] UI STALL %.2f s (stacks: widget-stacks.txt%s)" % (d, "" if not late else ", and below")
+                    + ("\n" + late if late else ""))
             elif d > 0.1:
                 dlog("UI delay %.0f ms" % (d * 1000))
-            time.sleep(0.5)
     finally:
         stacks.close()
 
@@ -325,22 +357,22 @@ STATE_LOCK = threading.RLock()
 
 # ---------- secrets ----------
 def secret_get(name):
-    if keyring is None:
+    if _keyring() is None:
         return None
     try:
-        return keyring.get_password(KEYRING_SERVICE, name)
+        return _keyring().get_password(KEYRING_SERVICE, name)
     except Exception:
         return None
 
 
 def secret_set(name, value):
-    if keyring is None:
+    if _keyring() is None:
         raise RuntimeError("keyring is not available")
     if value:
-        keyring.set_password(KEYRING_SERVICE, name, value)
+        _keyring().set_password(KEYRING_SERVICE, name, value)
     else:
         try:
-            keyring.delete_password(KEYRING_SERVICE, name)
+            _keyring().delete_password(KEYRING_SERVICE, name)
         except Exception:
             pass
 
@@ -610,6 +642,10 @@ def parse_activity_block(block):
     return opens, due
 
 
+ACT_HEAD_RE = re.compile(r'<li[^>]*class="[^"]*\bactivity\b[^"]*\bmodtype_(\w+)[^"]*"[^>]*id="module-(\d+)"')
+ACT_NAME_RE = re.compile(r'<span class="instancename">([^<]*)<')
+
+
 def parse_course_page(m, course, page, items, seen):
     t_start = time.perf_counter()
     tm = {"split": 0.0, "section": 0.0, "acts": 0.0, "blocks": 0.0, "worst_step": 0.0}
@@ -622,10 +658,12 @@ def parse_course_page(m, course, page, items, seen):
                re.search(r'class="[^"]*sectionname[^"]*"[^>]*>([\s\S]*?)</h3>', part))
         tm["section"] += time.perf_counter() - t
         section = text(sec.group(1)) if sec else ""
+        # Find each activity's opening tag, then look for its name only up to the next activity. (2.1.2 let
+        # one pattern run on to the next activity's name: a label without a name swallowed the item after
+        # it, and each such label meant another scan of the rest of the section.)
         acts, last = [], time.perf_counter()
         t_acts = last
-        for mm in re.finditer(r'<li[^>]*class="[^"]*\bactivity\b[^"]*\bmodtype_(\w+)[^"]*"[^>]*id="module-(\d+)"'
-                              r'[\s\S]*?<span class="instancename">([\s\S]*?)<(?:span|/span)', part):
+        for mm in ACT_HEAD_RE.finditer(part):
             now_ = time.perf_counter()
             tm["worst_step"] = max(tm["worst_step"], now_ - last)   # one search step = GIL held without a break
             last = now_
@@ -636,13 +674,17 @@ def parse_course_page(m, course, page, items, seen):
         for j, mm in enumerate(acts):
             if mm.group(2) in seen:
                 continue
+            region = part[mm.end():acts[j + 1].start() if j + 1 < len(acts) else len(part)]
+            nm = ACT_NAME_RE.search(region)
+            if not nm:              # a label or other activity with no name: not a task
+                continue
             seen.add(mm.group(2))
-            block = part[mm.end():acts[j + 1].start() if j + 1 < len(acts) else len(part)]
+            block = region[nm.end():]
             t = time.perf_counter()
             opens, due = parse_activity_block(block)
             tm["blocks"] += time.perf_counter() - t
             items.append({"cmid": mm.group(2), "modname": mm.group(1), "course": course["name"],
-                          "section": section, "name": text(mm.group(3)), "opens": opens, "due": due,
+                          "section": section, "name": text(nm.group(1)), "opens": opens, "due": due,
                           "url": "%s/mod/%s/view.php?id=%s" % (m.base, mm.group(1), mm.group(2))})
     if os.environ.get("MH_SAVE_PAGES"):     # development only: keep pages to time the parser offline
         try:
@@ -754,6 +796,35 @@ def sheet_post(url, key, payload):
 
 # ---------- sync ----------
 SYNC = {"running": False, "step": ""}
+SYNC_CHILD = {"p": None}
+SYNC_MARK = "sync.running"      # exists while any process of this app syncs (the window, the widget's helper, the 3-hour task)
+
+
+def sync_running():
+    """True while this process, the widget's sync helper, or another process of the app is syncing."""
+    if SYNC["running"]:
+        return True
+    p = SYNC_CHILD["p"]
+    if p is not None and p.poll() is None:
+        return True
+    try:
+        return time.time() - os.path.getmtime(path(SYNC_MARK)) < 300     # a crashed sync leaves it behind
+    except OSError:
+        return False
+
+
+def start_sync_process():
+    """The widget never syncs in its own process: signing in and reading every course is a lot of Python
+    work, and the widget's window thread needs the same interpreter for every event. A separate
+    'MoodleHomework.exe --sync' does it and writes state.json, which the widget then reads."""
+    if sync_running():
+        return
+    try:
+        SYNC_CHILD["p"] = spawn(launch_args("--sync"), creationflags=0x08000000 if os.name == "nt" else 0,
+                                close_fds=True)
+        dlog("sync helper started (pid %s)" % SYNC_CHILD["p"].pid)
+    except OSError as e:
+        log("could not start the sync helper: %s" % e)
 
 
 @timed("sync()")
@@ -763,6 +834,11 @@ def sync(base_url=None):
         if SYNC["running"]:
             return "already syncing"
         SYNC["running"] = True
+    try:
+        with open(path(SYNC_MARK), "w") as f:
+            f.write(str(os.getpid()))
+    except OSError:
+        pass
     try:
         return _sync(base_url or BASE_URL)
     except Exception as e:
@@ -775,6 +851,10 @@ def sync(base_url=None):
         return msg
     finally:
         SYNC["running"], SYNC["step"] = False, ""
+        try:
+            os.remove(path(SYNC_MARK))
+        except OSError:
+            pass
 
 
 def _sync(base_url):
@@ -1118,14 +1198,21 @@ def public_state():
         "items": items,
         "courses": st.get("courses", []),
         "last_sync": st.get("last_sync", 0), "last_result": st.get("last_result", ""),
-        "last_ok": st.get("last_ok"), "syncing": SYNC["running"], "step": SYNC["step"],
+        "last_ok": st.get("last_ok"), "syncing": sync_running(), "step": SYNC["step"],
+        "settings": {"theme": s.get("theme", "glass"), "mode": s.get("mode", "auto"), "widget": s["widget"]},
+        "version": VERSION,
+    } if ROLE["widget"] else {
+        "items": items,
+        "courses": st.get("courses", []),
+        "last_sync": st.get("last_sync", 0), "last_result": st.get("last_result", ""),
+        "last_ok": st.get("last_ok"), "syncing": sync_running(), "step": SYNC["step"],
         "settings": {"username": s.get("username", ""), "course_modes": s.get("course_modes", {}),
                      "sheet_url": s.get("sheet_url", ""), "auto_sync": bool(s.get("auto_sync")),
                      "theme": s.get("theme", "glass"), "mode": s.get("mode", "auto"),
                      "chrome_login": bool(s.get("chrome_login", True)), "widget": s["widget"],
                      "has_password": bool(secret_get("moodle_password")),
                      "has_sheet_key": bool(secret_get("sheet_key"))},
-        "keyring_ok": keyring is not None, "version": VERSION, "chrome": bool(find_chrome()),
+        "keyring_ok": _keyring() is not None, "version": VERSION, "chrome": bool(find_chrome()),
     }
 
 
@@ -1408,15 +1495,17 @@ def widget_info():
 
 
 def widget_alive():
+    """Asks a running widget (if any) to come to the front. Plain urllib: no proxy lookup, nothing to import."""
     info = widget_info()
     if not info.get("port"):
         return None
+    import urllib.request
     try:
-        s = requests.Session()
-        s.trust_env = False
-        r = s.post("http://127.0.0.1:%d/api/front" % info["port"], headers={"X-Token": info.get("token", "")},
-                   data=b"{}", timeout=2)
-        return info if r.status_code == 200 else None
+        req = urllib.request.Request("http://127.0.0.1:%d/api/front" % info["port"], data=b"{}", method="POST",
+                                     headers={"X-Token": info.get("token", ""), "Content-Type": "application/json"})
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=2) as r:
+            return info if r.status == 200 else None
     except Exception:
         return None
 
@@ -1432,8 +1521,11 @@ def start_widget():
     return {"ok": True, "note": "הווידג'ט נפתח על שולחן העבודה."}
 
 
-# Win32 helpers for the widget. Every call here is safe from any thread while the window's own
-# thread keeps running its message loop (they only send messages to it).
+# The widget's window belongs to its UI thread. Rules here:
+#  - WinForms and WebView2 objects are touched only on that thread (form.BeginInvoke / form.Invoke).
+#  - Other threads use plain Win32 calls on the window handle, which is read once on the UI thread.
+#  - No call here makes the UI thread wait for another thread; window moves from other threads are
+#    asynchronous (SWP_ASYNCWINDOWPOS), so a worker never waits for the UI thread either.
 def _user32():
     import ctypes
     from ctypes import wintypes
@@ -1444,22 +1536,53 @@ def _user32():
     u.SetWindowLongPtrW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
     u.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                ctypes.c_int, ctypes.c_uint]
+    u.PostMessageW.argtypes = [wintypes.HWND, ctypes.c_uint, wintypes.WPARAM, wintypes.LPARAM]
+    u.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    u.GetDpiForWindow.argtypes = [wintypes.HWND]
     return u
 
 
 def widget_hwnd():
-    win = WIDGET["window"]
-    try:
-        return int(win.native.Handle.ToInt64()) if win and win.native else 0
-    except Exception:
-        return 0
+    """The widget window's handle, read once on the UI thread when the window is shown."""
+    return WIDGET.get("hwnd") or 0
 
 
 def widget_hwnd_cached():
     return widget_hwnd()
 
 
+def _read_hwnd_on_ui_thread(form):
+    from System import Func, Int64      # pythonnet
+    try:
+        return int(form.Invoke(Func[Int64](lambda: form.Handle.ToInt64())))
+    except Exception as e:
+        log("widget handle: %s" % e)
+        return 0
+
+
+def widget_scale():
+    hwnd = widget_hwnd()
+    try:
+        return (_user32().GetDpiForWindow(hwnd) or 96) / 96.0 if hwnd else 1.0
+    except Exception:
+        return 1.0
+
+
+def widget_rect():
+    """(left, top, right, bottom) in physical pixels, or None."""
+    import ctypes
+    from ctypes import wintypes
+    hwnd = widget_hwnd()
+    if not hwnd:
+        return None
+    r = wintypes.RECT()
+    if not _user32().GetWindowRect(hwnd, ctypes.byref(r)):
+        return None
+    return r.left, r.top, r.right, r.bottom
+
+
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED = 0x1, 0x2, 0x4, 0x10, 0x20
+SWP_ASYNCWINDOWPOS = 0x4000
 HWND_TOPMOST, HWND_NOTOPMOST, HWND_BOTTOM = -1, -2, 1
 
 
@@ -1470,10 +1593,11 @@ def widget_level(front=False):
         return
     try:
         u = _user32()
-        flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-        if load_settings()["widget"].get("on_top") or front:
+        flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
+        on_top = load_settings()["widget"].get("on_top")
+        if on_top or front:
             u.SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags)
-            if front and not load_settings()["widget"].get("on_top"):
+            if front and not on_top:
                 threading.Timer(2.5, widget_level).start()
         else:
             u.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags)
@@ -1483,7 +1607,7 @@ def widget_level(front=False):
 
 
 def widget_native_setup():
-    """Off the taskbar and Alt+Tab, rounded corners, desktop level."""
+    """Off the taskbar and Alt+Tab, rounded corners, desktop level. Runs once, when the window is shown."""
     hwnd = widget_hwnd()
     if os.name != "nt" or not hwnd:
         return
@@ -1493,10 +1617,11 @@ def widget_native_setup():
         GWL_EXSTYLE, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE = -20, 0x80, 0x40000, 0x8000000
         ex = u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)
         ex = (ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) & ~WS_EX_APPWINDOW
-        u.ShowWindow(hwnd, 0)                       # hide, change the style, show again so the taskbar notices
+        u.ShowWindowAsync(hwnd, 0)                  # hide, change the style, show again so the taskbar notices
         u.SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex)
-        u.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
-        u.ShowWindow(hwnd, 4)                       # SW_SHOWNOACTIVATE
+        u.SetWindowPos(hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE |
+                       SWP_FRAMECHANGED | SWP_ASYNCWINDOWPOS)
+        u.ShowWindowAsync(hwnd, 4)                  # SW_SHOWNOACTIVATE
         try:                                        # Windows 11 rounded corners
             pref = ctypes.c_int(2)
             ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), 33, ctypes.byref(pref), 4)
@@ -1507,32 +1632,66 @@ def widget_native_setup():
     widget_level()
 
 
-def enable_native_drag():
-    """Lets the page mark its header with CSS 'app-region: drag', so Windows itself moves the window.
-    Returns True when the setting was switched on now (the page must reload once)."""
-    win = WIDGET["window"]
-    try:
-        form = win.native
-        core = form.webview.CoreWebView2
-        settings = core.Settings
-        if not hasattr(settings, "IsNonClientRegionSupportEnabled"):
-            return False
-        if settings.IsNonClientRegionSupportEnabled:
-            return False
-        from System import Action       # pythonnet, part of pywebview on Windows
+def widget_webview_setup(win):
+    """On the UI thread (WebView2 objects work only there): lets the page's header move the window
+    natively (CSS app-region: drag, no Python per mouse move), and watches for WebView2 process failures.
+    Asynchronous: the calling thread does not wait."""
+    from System import Action       # pythonnet, part of pywebview on Windows
+    form = win.native
 
-        def turn_on():
-            settings.IsNonClientRegionSupportEnabled = True
-            core.Reload()
-        form.Invoke(Action(turn_on))
-        return True
+    def on_ui():
+        t = time.perf_counter()
+        try:
+            core = form.webview.CoreWebView2
+            if core is None:
+                log("native drag not available: WebView2 is not ready")
+                return
+            try:
+                core.ProcessFailed += widget_process_failed
+            except Exception as e:
+                log("widget: cannot watch WebView2 processes: %s" % e)
+            settings = core.Settings
+            if not hasattr(settings, "IsNonClientRegionSupportEnabled"):
+                log("native drag not available: this WebView2 SDK has no IsNonClientRegionSupportEnabled")
+                return
+            if not settings.IsNonClientRegionSupportEnabled:
+                settings.IsNonClientRegionSupportEnabled = True
+                core.Reload()           # the setting applies from the next page load
+            WIDGET["native_drag"] = True
+        except Exception as e:
+            log("native drag not available: %s" % e)
+        finally:
+            dlog("webview setup on the UI thread %.1f ms, native drag %s" % ((time.perf_counter() - t) * 1000,
+                                                                         WIDGET.get("native_drag")))
+    try:
+        form.BeginInvoke(Action(on_ui))
     except Exception as e:
-        log("native drag not available: %s" % e)
-        return False
+        log("widget webview setup: %s" % e)
+
+
+def widget_process_failed(sender, args):
+    """WebView2 calls this on the UI thread when one of its processes fails (for example after sleep,
+    or a graphics driver reset). A renderer problem: reload the page. The browser process gone: start a
+    fresh widget, since this WebView2 cannot recover."""
+    try:
+        kind = str(args.ProcessFailedKind)
+    except Exception:
+        kind = "?"
+    log("widget: WebView2 process failed: %s" % kind)
+    try:
+        if "BrowserProcessExited" in kind:
+            WIDGET["restart"] = True
+            win = WIDGET["window"]
+            if win:
+                threading.Thread(target=win.destroy, daemon=True).start()
+        else:
+            sender.Reload()
+    except Exception as e:
+        log("widget: recovery after WebView2 failure: %s" % e)
 
 
 class WidgetApi:
-    """Called from the widget page (pywebview js_api). Each call runs on its own thread."""
+    """Called from the widget page (pywebview js_api). pywebview runs each call on a new thread."""
     @timed("api.fit")
     def fit(self, w, h):
         """Sets the window to the size of the page content (CSS pixels), keeping its top-left corner."""
@@ -1540,26 +1699,37 @@ class WidgetApi:
         if os.name != "nt" or not hwnd:
             return
         try:
-            u = _user32()
-            scale = (u.GetDpiForWindow(hwnd) or 96) / 96.0
+            scale = widget_scale()
             w = int(max(220, min(900, float(w))) * scale)
             h = int(max(90, min(1400, float(h))) * scale)
-            u.SetWindowPos(hwnd, 0, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE)
+            _user32().SetWindowPos(hwnd, 0, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
         except Exception as e:
             log("widget fit: %s" % e)
 
-    @timed("api.move")
-    def move(self, x, y):
-        """Fallback drag for an older WebView2: moves the window (CSS pixels) without waiting on its thread."""
+    @timed("api.drag")
+    def drag(self):
+        """Fallback when native drag is not available: one call when the header is pressed. Windows then
+        runs its own move loop, as if the title bar were dragged. No call per mouse move."""
         hwnd = widget_hwnd()
         if os.name != "nt" or not hwnd:
             return
         try:
             u = _user32()
-            scale = (u.GetDpiForWindow(hwnd) or 96) / 96.0
-            u.SetWindowPos(hwnd, 0, int(float(x) * scale), int(float(y) * scale), 0, 0,
-                           SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE)
-            GEOM["dirty"] = time.time()
+            u.ReleaseCapture()
+            u.PostMessageW(hwnd, 0x00A1, 2, 0)      # WM_NCLBUTTONDOWN, HTCAPTION: asynchronous
+        except Exception as e:
+            log("widget drag: %s" % e)
+
+    @timed("api.move")
+    def move(self, x, y):
+        """Moves the window (CSS pixels). Kept for older pages; the widget page no longer calls it per mouse move."""
+        hwnd = widget_hwnd()
+        if os.name != "nt" or not hwnd:
+            return
+        try:
+            scale = widget_scale()
+            _user32().SetWindowPos(hwnd, 0, int(float(x) * scale), int(float(y) * scale), 0, 0,
+                                   SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
         except Exception as e:
             log("widget move: %s" % e)
 
@@ -1580,29 +1750,35 @@ class WidgetApi:
             win.destroy()
 
 
-GEOM = {"dirty": 0}
-
-
 def save_widget_geom():
-    win = WIDGET["window"]
-    if not win:
+    """Remembers where the widget is (logical pixels, as create_window takes them)."""
+    r = widget_rect()
+    if not r:
         return
-    try:
-        g = {"x": int(win.x), "y": int(win.y)}
-    except Exception:
-        return
+    scale = widget_scale()
+    g = {"x": int(round(r[0] / scale)), "y": int(round(r[1] / scale))}
     with WRITE_LOCK:
         s = load_settings()
         if s.get("widget_geom") != g:
             s["widget_geom"] = g
             write_json("settings.json", s)
+            dlog("position saved %s" % g)
 
 
 def geom_saver():
+    """Saves the position once the window has stayed in a new place for a second. It reads the position
+    itself (a plain Win32 call), so moving the window costs no Python on the UI thread."""
+    last, since = None, 0.0
     while WIDGET["window"] is not None:
         time.sleep(1)
-        if GEOM["dirty"] and time.time() - GEOM["dirty"] > 0.8:
-            GEOM["dirty"] = 0
+        r = widget_rect()
+        if r is None:
+            continue
+        if r != last:
+            last, since = r, time.time()
+            continue
+        if since and time.time() - since >= 1:
+            since = 0.0
             save_widget_geom()
 
 
@@ -1702,18 +1878,44 @@ def widget_bench(win):
         res = read_json("state.json", {})
         return "(sync %.0f s: %s)" % (last - t, res.get("last_result", ""))
 
+    def pin_toggle():
+        for _ in range(2):
+            win.evaluate_js("document.getElementById('pin').click()")
+            time.sleep(1.5)
+
+    def tick():
+        r = win.evaluate_js("(() => { const b = document.querySelector('#list .ck'); if (!b) return 'no task'; b.click(); return 'ticked'; })()")
+        time.sleep(3)
+        return "(%s, test data only)" % r
+
+    def gil_hog():
+        # watchdog check: one regex search holds the GIL for seconds, like a slow parser would
+        t = time.perf_counter()
+        th = threading.Thread(target=lambda: re.match(r"(a+)+b", "a" * 27), name="gil-hog")
+        th.start()
+        th.join()
+        time.sleep(1)
+        return "(regex held the GIL %.1f s)" % (time.perf_counter() - t - 1)
+
+    steps = [("idle", idle)]
+    if os.environ.get("MH_BENCH_GILHOG"):
+        steps.append(("deliberate GIL hog (watchdog check)", gil_hog))
     time.sleep(3)
-    for name, fn in (("idle", idle), ("drag through the bridge", drag_fallback),
-                     ("move to the other monitor and back", other_monitor), ("refresh (sync)", refresh),
-                     ("idle after", idle)):
+    steps += [("drag through the bridge", drag_fallback), ("move to the other monitor and back", other_monitor),
+              ("pin on and off", pin_toggle), ("tick a task", tick), ("refresh (sync)", refresh),
+              ("idle after", idle)]
+    for name, fn in steps:
         if os.environ.get("MH_BENCH_SKIP") and name.split()[0] in os.environ["MH_BENCH_SKIP"].split(","):
             continue
         step(name, fn)
     log("[dbg] BENCH summary\n  " + "\n  ".join(results) + "\n  total: " + watchdog_summary())
-    win.destroy()
+    dlog("BENCH >>> close with the page's close button")
+    DEBUG["close_t"] = time.time()
+    win.evaluate_js("document.getElementById('close').click()")
 
 
 def run_widget(port=0):
+    ROLE["widget"] = True
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -1753,11 +1955,13 @@ def run_widget(port=0):
     ready = {"setup": False, "drag": False}
 
     @timed("event shown")
-    def on_shown(*_):
+    def on_shown(*_):                       # pywebview runs this on a worker thread
         dmark("window shown")
         if not ready["setup"]:
             ready["setup"] = True
+            WIDGET["hwnd"] = _read_hwnd_on_ui_thread(win.native)
             widget_native_setup()
+            threading.Thread(target=geom_saver, name="geom", daemon=True).start()
             if DEBUG["on"]:
                 threading.Thread(target=ui_watchdog, args=(win.native,), name="watchdog", daemon=True).start()
 
@@ -1766,20 +1970,17 @@ def run_widget(port=0):
         dmark("page loaded")
         if not ready["drag"]:
             ready["drag"] = True
-            enable_native_drag()
+            widget_webview_setup(win)
             if DEBUG.get("bench"):
                 threading.Thread(target=widget_bench, args=(win,), name="bench", daemon=True).start()
 
-    @timed("event moved")
-    def on_moved(*_):
-        GEOM["dirty"] = time.time()
-
+    # No 'moved' handler: pywebview starts a thread for every move event. geom_saver reads the position.
     win.events.shown += on_shown
     win.events.loaded += on_loaded
-    win.events.moved += on_moved
-    threading.Thread(target=geom_saver, daemon=True).start()
     dmark("webview.start")
     webview.start(private_mode=False, storage_path=path("widget-webview"))
+    if DEBUG.get("close_t"):
+        log("[dbg] BENCH close: window loop ended %.2f s after the close click" % (time.time() - DEBUG["close_t"]))
     if DEBUG["on"]:
         log("[dbg] widget closed. startup marks (s since process start): %s. watchdog: %s"
             % (json.dumps(DEBUG["marks"]), watchdog_summary()))
@@ -1790,6 +1991,12 @@ def run_widget(port=0):
             os.remove(path("widget.json"))
     except OSError:
         pass
+    if WIDGET.get("restart"):           # WebView2's browser process died: a fresh widget
+        log("widget: starting a fresh widget after the WebView2 failure")
+        try:
+            spawn(launch_args("--widget"), creationflags=0x08000000 if os.name == "nt" else 0, close_fds=True)
+        except OSError as e:
+            log("widget restart failed: %s" % e)
 
 
 # ---------- local web server ----------
@@ -1868,9 +2075,15 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path
         if p == "/api/ping":
             LAST_PING["t"] = time.time()
-            return self._send(200, {"ok": True})
+            try:
+                v = os.path.getmtime(path("state.json"))    # the widget reloads when this changes
+            except OSError:
+                v = 0
+            return self._send(200, {"ok": True, "v": v, "syncing": sync_running()})
         if p == "/api/sync":
-            if not SYNC["running"]:
+            if ROLE["widget"]:
+                start_sync_process()
+            elif not sync_running():
                 threading.Thread(target=sync, daemon=True).start()
                 time.sleep(0.2)
             return self._send(200, {"ok": True})
@@ -1945,11 +2158,11 @@ def selftest(out_file):
                 problems.append("%s is empty" % n)
         except Exception as e:
             problems.append("%s missing (%s)" % (n, e))
-    if keyring is None:
+    if _keyring() is None:
         problems.append("keyring missing")
     else:
         try:
-            name = type(keyring.get_keyring()).__name__
+            name = type(_keyring().get_keyring()).__name__
             if "fail" in name.lower() or "null" in name.lower():
                 problems.append("no password store (%s)" % name)
         except Exception as e:

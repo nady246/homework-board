@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>משימות קרובות</title>
-<link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&family=Heebo:wght@400;500;700&family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<!-- No web fonts: the widget loads nothing from the network, so it shows at once, also offline.
+     Heebo / Assistant / Rubik are used when installed, otherwise Segoe UI (which has Hebrew). -->
 <style>
 :root{--r:16px;--font:"Heebo","Segoe UI",Arial,sans-serif;--sub:#e5484d;--warn:#e38b00;--ok:#2f9e66;--z:1;--op:#7c5cff}
 [data-style=clean][data-mode=light]{--bgc:245,246,248;--card:#fff;--ink:#14171c;--muted:#6a7280;--line:#e4e7ec;--accent:#2f6bff;--chip:#eef1f6}
@@ -182,29 +183,22 @@ $("pin").onclick = () => { const w = S.settings.widget; w.on_top = !w.on_top; re
 $("close").onclick = () => { if (hasApi()) window.pywebview.api.close(); else window.close(); };
 if (DEMO && window.parent !== window) document.body.classList.add("preview");
 /* Normally Windows moves the window from the header by itself (app-region above), and these events never
-   reach the page. On an older WebView2 that can't, this moves it instead: one request at a time, never a flood. */
+   reach the page. If that is not available, one call when the header is pressed hands the drag to
+   Windows (as if the title bar were dragged). Nothing is sent per mouse move. */
 {
   const head = $("head");
-  let drag = null, busy = false, want = null;
-  const send = async () => {
-    if (busy || !want) return;
-    const [x, y] = want; want = null; busy = true;
-    try { await window.pywebview.api.move(x, y); } catch (e) {}
-    busy = false; if (want) send();
-  };
   head.addEventListener("pointerdown", e => {
     if (e.button !== 0 || e.target.closest("button") || !hasApi()) return;
-    drag = {sx: e.screenX, sy: e.screenY, wx: window.screenX, wy: window.screenY};
-    head.setPointerCapture(e.pointerId);
+    try { head.releasePointerCapture(e.pointerId); } catch (err) {}
+    window.pywebview.api.drag();
   });
-  head.addEventListener("pointermove", e => {
-    if (!drag) return;
-    want = [drag.wx + e.screenX - drag.sx, drag.wy + e.screenY - drag.sy]; send();
-  });
-  const end = () => { drag = null; };
-  head.addEventListener("pointerup", end); head.addEventListener("pointercancel", end);
 }
-if (!DEMO) { setInterval(() => api("/api/ping", {}).catch(() => {}), 5000); api("/api/ping", {}); }
+/* the ping tells when state.json changed (a sync finished in another process, a task ticked in the app) */
+let stateV = null;
+async function ping() {
+  try { const r = await api("/api/ping", {}); if (r && r.v !== undefined) { if (stateV !== null && r.v !== stateV) load(); stateV = r.v; } } catch (e) {}
+}
+if (!DEMO) { setInterval(ping, 5000); ping(); }
 setInterval(load, 30000);
 window.addEventListener("focus", load);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
