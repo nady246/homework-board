@@ -40,20 +40,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 
+def _import_requests():
+    import requests     # a plain import statement, so PyInstaller still packs requests
+    return requests
+
+
 class _LazyModule:
     """Imports a module the first time it is used. The widget never needs requests or keyring to start,
     and importing them costs a few hundred ms (and holds the GIL while it runs)."""
-    def __init__(self, name):
-        self._name, self._mod = name, None
+    def __init__(self, load):
+        self._load, self._mod = load, None
 
     def __getattr__(self, attr):
         if self._mod is None:
-            import importlib
-            self._mod = importlib.import_module(self._name)
+            self._mod = self._load()
         return getattr(self._mod, attr)
 
 
-requests = _LazyModule("requests")
+requests = _LazyModule(_import_requests)
 _KEYRING = {"mod": None, "tried": False}
 
 

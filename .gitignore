@@ -1,1 +1,7 @@
 __pycache__/
+build/
+dist/
+msix/layout/
+*.msix
+*.log
+MoodleHomework.spec
