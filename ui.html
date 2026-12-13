@@ -113,6 +113,8 @@ select.sel{border:1px solid var(--line);background:var(--card);border-radius:12p
 details.donebox summary{cursor:pointer;list-style:none;margin:22px 0 8px;font-size:13px;color:var(--muted);font-weight:600}
 details.donebox summary::-webkit-details-marker{display:none}
 .empty{border-radius:var(--r);padding:44px 20px;text-align:center;color:var(--muted)}
+.banner.auth{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:color-mix(in srgb,#e5484d 14%,var(--card));color:var(--ink);border:1px solid color-mix(in srgb,#e5484d 45%,transparent)}
+.banner.auth b{color:#e5484d}
 .banner{border-radius:12px;padding:10px 14px;margin:12px 0;background:color-mix(in srgb,var(--sub) 12%,var(--card));color:var(--sub);font-size:14px}
 .spin{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
 @keyframes s{to{transform:rotate(360deg)}}
@@ -214,6 +216,12 @@ input[type=range]{width:100%}
     <button class="btn primary" id="mSave">שמירה</button><button class="btn" id="mCancel">ביטול</button>
     <span class="grow"></span><button class="btn danger" id="mDel">מחיקת המטלה</button>
   </div>
+</dialog>
+
+<dialog id="authDlg" style="width:min(480px,95vw)" role="alertdialog" aria-labelledby="aTitle" aria-describedby="aText">
+  <div class="dh"><h2 id="aTitle">הכניסה למודל נכשלה</h2></div>
+  <div class="pane on" style="max-height:none"><p id="aText" style="margin:0">המודל לא קיבל את שם המשתמש או הסיסמה ששמורים באפליקציה.<br>בודקים את שם המשתמש, כותבים שוב את הסיסמה, ושומרים. הסנכרון ינסה שוב מיד.</p></div>
+  <div class="df"><button class="btn primary" id="aFix">תיקון שם המשתמש והסיסמה</button><button class="btn" id="aLater">לא עכשיו</button></div>
 </dialog>
 
 <dialog id="dlg">
@@ -378,7 +386,11 @@ function render() {
   $("demoNote").style.display = S.demo ? "block" : "none";
   $("meta").innerHTML = S.syncing ? `<span class="spin"></span> ${esc(stepHe(S.step))}` : esc(ago(S.last_sync));
   $("syncBtn").disabled = S.syncing;
-  $("banner").innerHTML = S.last_ok === false ? `<div class="banner">${esc(S.last_result)}</div>` : "";
+  const authBad = S.last_ok === false && S.last_error === "auth" && !S.syncing;
+  $("banner").innerHTML = authBad
+    ? `<div class="banner auth" role="alert"><b>הכניסה למודל נכשלה.</b><span>${esc(S.last_result)}</span><button class="btn primary" id="authFixBtn">תיקון הפרטים</button></div>`
+    : S.last_ok === false ? `<div class="banner">${esc(S.last_result)}</div>` : "";
+  if (authBad) { $("authFixBtn").onclick = fixLogin; showAuthAlert(); }
   if (!S.settings.username || !S.settings.has_password) {
     $("stats").innerHTML = ""; $("chips").innerHTML = "";
     $("list").innerHTML = `<div class="empty glassy"><h2 style="margin:0 0 6px">ברוך הבא</h2>כדי להתחיל, מכניסים בהגדרות שם משתמש וסיסמה של המודל.<br><br><button class="btn primary" id="startBtn">פתיחת ההגדרות</button></div>`;
@@ -514,6 +526,23 @@ $("modeBtn").onclick = async () => {
   S.settings.mode = next === win ? "auto" : next; render(); await api("/api/settings", {mode:S.settings.mode});
 };
 
+/* ---------- wrong username or password ---------- */
+let authShownFor = -1;
+function showAuthAlert() {     // once per failed attempt, and never over another open dialog
+  if (S.demo || authShownFor === S.last_try || document.querySelector("dialog[open]")) return;
+  authShownFor = S.last_try; $("authDlg").showModal(); $("aFix").focus();
+}
+function fixLogin() {
+  if ($("authDlg").open) $("authDlg").close();
+  openSettings();
+  document.querySelector('#tabs button[data-p="acc"]').click();
+  $("dMsg").textContent = "המודל לא קיבל את הפרטים האלה. כותבים את הסיסמה הנכונה (ואם צריך, מתקנים את שם המשתמש) ולוחצים שמירה.";
+  $("pwHint").textContent = "";
+  $("sPw").focus();
+}
+$("aFix").onclick = fixLogin;
+$("aLater").onclick = () => $("authDlg").close();
+
 /* ---------- settings dialog ---------- */
 let draft = null;
 function openSettings() {
@@ -568,6 +597,7 @@ $("dClose").onclick = closeDlg; $("dCancel").onclick = closeDlg;
 $("dSave").onclick = async () => {
   const modes = {}; document.querySelectorAll("#modes select").forEach(s => modes[s.dataset.c] = s.value);
   const first = !S.settings.has_password;
+  const retryLogin = S.last_error === "auth" && ($("sPw").value !== "" || $("sUser").value.trim() !== (S.settings.username || ""));
   const r = await api("/api/settings", {
     username:$("sUser").value, password:$("sPw").value, sheet_url:$("sUrl").value, sheet_key:$("sKey").value,
     course_modes:modes, auto_sync:$("sAuto").checked, chrome_login:$("sChrome").checked, theme:draft.theme, mode:draft.mode,
@@ -576,7 +606,7 @@ $("dSave").onclick = async () => {
   });
   if (!r.ok) { $("dMsg").textContent = r.error || "השמירה נכשלה"; return; }
   $("dlg").close(); await load(); if (r.note) toast(r.note);
-  if (first && S.settings.has_password) { await api("/api/sync", {}); await load(); poll(); }
+  if ((first || retryLogin) && S.settings.has_password) { await api("/api/sync", {}); await load(); poll(); }
 };
 $("dSheet").onclick = async () => { await api("/api/settings", {remove_sheet:true}); closeDlg(); };
 let forgetArmed = false;

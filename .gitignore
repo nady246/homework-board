@@ -5,3 +5,4 @@ msix/layout/
 *.msix
 *.log
 MoodleHomework.spec
+*.zip

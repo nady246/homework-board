@@ -387,6 +387,13 @@ class LoginError(Exception):
     pass
 
 
+class AuthError(LoginError):
+    """Moodle answered and said no: the username or password is wrong."""
+
+
+AUTH_FAILED_HE = "שם המשתמש או הסיסמה של המודל שגויים. אפשר לתקן אותם בהגדרות ולנסות שוב."
+
+
 class Moodle:
     def __init__(self, base):
         self.base = base.rstrip("/")
@@ -418,14 +425,20 @@ class Moodle:
 
     def _login_form(self, user, pw):
         r = self.s.get(self.base + "/login/index.php", timeout=TIMEOUT)
+        if r.status_code >= 400:
+            raise RuntimeError("Moodle is not available right now (HTTP %s)" % r.status_code)
         m = re.search(r'name="logintoken"\s+value="([^"]+)"', r.text)
         data = {"username": user, "password": pw, "anchor": ""}
         if m:
             data["logintoken"] = m.group(1)
         r = self.s.post(self.base + "/login/index.php", data=data, timeout=TIMEOUT)
+        if r.status_code >= 400:
+            raise RuntimeError("Moodle is not available right now (HTTP %s)" % r.status_code)
         m = re.search(r'"sesskey":"([^"]+)"', r.text)
-        if "/login/index.php" in r.url or not m:
-            raise LoginError("wrong username or password, or Moodle refused the sign-in")
+        if "/login/index.php" in r.url:     # Moodle sent us back to its sign-in form: it did not accept them
+            raise AuthError("wrong Moodle username or password")
+        if not m:
+            raise LoginError("Moodle did not finish the sign-in (unexpected page)")
         self.sesskey = m.group(1)
 
     def call(self, fn, **args):
@@ -846,12 +859,21 @@ def sync(base_url=None):
         pass
     try:
         return _sync(base_url or BASE_URL)
+    except AuthError:
+        log("Sync failed: Moodle did not accept the username or password")
+        with STATE_LOCK:
+            st = load_state()
+            st["last_result"], st["last_ok"], st["last_try"] = AUTH_FAILED_HE, False, int(time.time())
+            st["last_error"] = "auth"
+            write_json("state.json", st)
+        return AUTH_FAILED_HE
     except Exception as e:
         msg = "Sync failed: %s" % e
         log(msg + "\n" + traceback.format_exc())
         with STATE_LOCK:
             st = load_state()
             st["last_result"], st["last_ok"], st["last_try"] = msg, False, int(time.time())
+            st["last_error"] = "other"
             write_json("state.json", st)
         return msg
     finally:
@@ -950,7 +972,7 @@ def _sync(base_url):
             len(courses), len(st["items"]), n_open,
             (", could not read %d course(s)" % len(failed)) if failed else "", sheet_note)
         st["last_sync"] = st["last_try"] = int(time.time())
-        st["last_result"], st["last_ok"] = msg, True
+        st["last_result"], st["last_ok"], st["last_error"] = msg, True, ""
         write_json("state.json", st)
     log(msg)
     return msg
@@ -1221,6 +1243,7 @@ def public_state():
         "courses": st.get("courses", []),
         "last_sync": st.get("last_sync", 0), "last_result": st.get("last_result", ""),
         "last_ok": st.get("last_ok"), "syncing": sync_running(), "step": SYNC["step"],
+        "last_error": st.get("last_error", ""), "last_try": st.get("last_try", 0),
         "settings": {"username": s.get("username", ""), "course_modes": s.get("course_modes", {}),
                      "sheet_url": s.get("sheet_url", ""), "auto_sync": bool(s.get("auto_sync")),
                      "theme": s.get("theme", "glass"), "mode": s.get("mode", "auto"),
@@ -1431,6 +1454,9 @@ class ChromeOpener:
                     raise RuntimeError("Chrome did not open its local connection")
                 if ws != self.browser_ws or time.time() - self.signed_at > self.FRESH:
                     self._sign_in(ws)
+            except AuthError:
+                log("Opening signed in failed: Moodle did not accept the username or password")
+                go["note"] = "שם המשתמש או הסיסמה של המודל שגויים. אפשר לתקן אותם בהגדרות של האפליקציה."
             except Exception as e:
                 log("Opening signed in failed: %s" % e)
                 go["note"] = "לא הצלחתי לחבר אותך אוטומטית. אפשר להתחבר בדף שנפתח."
