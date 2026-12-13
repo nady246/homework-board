@@ -1035,6 +1035,7 @@ def delete_manual(key):
 
 
 def set_pin(key, on):
+    log("star %s: %s" % ("on" if on else "off", key))
     with STATE_LOCK:
         st = load_state()
         if key not in st["items"] and key not in st["manual"]:
@@ -1197,6 +1198,11 @@ def public_state():
     pins = st.get("widget_pins", {})
     for it in items:
         it["pinned"] = bool(pins.get(it["key"]))
+    if ROLE["widget"]:
+        n = sum(1 for it in items if it["pinned"] and not it.get("done"))
+        if WIDGET.get("stars") != n:
+            log("widget: %d starred task(s) to show" % n)
+            WIDGET["stars"] = n
         if it.get("opens") and it["opens"] <= now:
             it["opens"] = 0
     return {
@@ -1499,31 +1505,71 @@ def widget_info():
     return read_json("widget.json", {})
 
 
+def _widget_post(info, p, timeout=2):
+    """POST to the running widget's own server. Plain urllib: no proxy lookup, nothing to import."""
+    import urllib.request
+    req = urllib.request.Request("http://127.0.0.1:%d%s" % (info["port"], p), data=b"{}", method="POST",
+                                 headers={"X-Token": info.get("token", ""), "Content-Type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=timeout) as r:
+        return json.loads(r.read() or b"{}")
+
+
 def widget_alive():
-    """Asks a running widget (if any) to come to the front. Plain urllib: no proxy lookup, nothing to import."""
+    """The running widget, if there is one that the user can see, after asking it to come to the front.
+    A widget that answers but has no visible window (closing, stuck, or left over from another version)
+    is asked to quit, so a fresh one can open: 'already open' must mean the user sees it."""
     info = widget_info()
     if not info.get("port"):
         return None
-    import urllib.request
     try:
-        req = urllib.request.Request("http://127.0.0.1:%d/api/front" % info["port"], data=b"{}", method="POST",
-                                     headers={"X-Token": info.get("token", ""), "Content-Type": "application/json"})
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(req, timeout=2) as r:
-            return info if r.status == 200 else None
+        j = _widget_post(info, "/api/front")
     except Exception:
-        return None
+        return None             # nothing answers there: widget.json is left over
+    if j.get("widget") and j.get("visible") and j.get("version") == VERSION:
+        return info
+    log("widget: pid %s answers but is not usable (visible=%s, version=%s), asking it to quit"
+        % (info.get("pid"), j.get("visible"), j.get("version")))
+    try:
+        _widget_post(info, "/api/quit")
+    except Exception:
+        pass
+    for _ in range(30):         # up to 3 s for it to go
+        if widget_info().get("pid") != info.get("pid"):
+            break
+        time.sleep(0.1)
+    return None
 
 
 def start_widget():
     if widget_alive():
+        log("widget: already open, brought to the front")
         return {"ok": True, "note": "הווידג'ט כבר פתוח, הבאתי אותו קדימה."}
     try:
         flags = 0x08000000 if os.name == "nt" else 0
-        spawn(launch_args("--widget"), creationflags=flags, close_fds=True)
+        p = spawn(launch_args("--widget") + ["--front"], creationflags=flags, close_fds=True)
+        log("widget: started (pid %s)" % p.pid)
     except OSError as e:
         return {"ok": False, "note": "לא הצלחתי לפתוח את הווידג'ט: %s" % e}
     return {"ok": True, "note": "הווידג'ט נפתח על שולחן העבודה."}
+
+
+def widget_visible():
+    hwnd = widget_hwnd()
+    try:
+        return bool(hwnd) and bool(_user32().IsWindowVisible(hwnd)) and not _user32().IsIconic(hwnd)
+    except Exception:
+        return False
+
+
+def widget_closing():
+    """The widget is going away: from now on it does not claim to be open, so the app opens a new one."""
+    WIDGET["closing"] = True
+    try:
+        if widget_info().get("pid") == os.getpid():
+            os.remove(path("widget.json"))
+    except OSError:
+        pass
 
 
 # The widget's window belongs to its UI thread. Rules here:
@@ -1738,6 +1784,7 @@ class WidgetApi:
         win = WIDGET["window"]
         if win:
             save_widget_geom()
+            widget_closing()
             win.destroy()
 
 
@@ -1905,15 +1952,17 @@ def widget_bench(win):
     win.evaluate_js("document.getElementById('close').click()")
 
 
-def run_widget(port=0):
+def run_widget(port=0, front=False):
     ROLE["widget"] = True
     srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if widget_alive():
+        log("widget: another widget (pid %s) is open, brought it to the front instead" % widget_info().get("pid"))
         srv.shutdown()
         return
     write_json("widget.json", {"port": port, "token": TOKEN, "pid": os.getpid()})
+    log("widget: opening (pid %d, %s)" % (os.getpid(), VERSION))
     url = "http://127.0.0.1:%d/widget" % port
     s = load_settings()
     g = s.get("widget_geom") or {}
@@ -1952,6 +2001,8 @@ def run_widget(port=0):
             ready["setup"] = True
             WIDGET["hwnd"] = _read_hwnd_on_ui_thread(win.native)
             widget_native_setup()
+            if front:                       # opened from the app: show it above other windows for a moment
+                widget_level(front=True)
             threading.Thread(target=geom_saver, name="geom", daemon=True).start()
             if DEBUG["on"]:
                 threading.Thread(target=ui_watchdog, args=(win.native,), name="watchdog", daemon=True).start()
@@ -1965,9 +2016,22 @@ def run_widget(port=0):
             if DEBUG.get("bench"):
                 threading.Thread(target=widget_bench, args=(win,), name="bench", daemon=True).start()
 
+    def on_closing(*_):                     # any way of closing (X, Alt+F4, quit)
+        widget_closing()
+
+    def startup_guard():
+        """A widget whose window never appears would block every later open: give up after 30 s."""
+        time.sleep(30)
+        if not ready["setup"] and WIDGET["window"] is not None:
+            log("widget: the window did not appear within 30 s, quitting")
+            widget_closing()
+            os._exit(1)
+
     # No 'moved' handler: pywebview starts a thread for every move event. geom_saver reads the position.
     win.events.shown += on_shown
     win.events.loaded += on_loaded
+    win.events.closing += on_closing
+    threading.Thread(target=startup_guard, name="startup-guard", daemon=True).start()
     dmark("webview.start")
     webview.start(private_mode=False, storage_path=path("widget-webview"))
     if DEBUG.get("close_t"):
@@ -1975,13 +2039,10 @@ def run_widget(port=0):
     if DEBUG["on"]:
         log("[dbg] widget closed. startup marks (s since process start): %s. watchdog: %s"
             % (json.dumps(DEBUG["marks"]), watchdog_summary()))
+    widget_closing()
     WIDGET["window"] = None
     srv.shutdown()
-    try:
-        if widget_info().get("pid") == os.getpid():
-            os.remove(path("widget.json"))
-    except OSError:
-        pass
+    log("widget: closed (pid %d)" % os.getpid())
     if WIDGET.get("restart"):           # WebView2's browser process died: a fresh widget
         log("widget: starting a fresh widget after the WebView2 failure")
         try:
@@ -2067,9 +2128,10 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/ping":
             LAST_PING["t"] = time.time()
             try:
-                v = os.path.getmtime(path("state.json"))    # the widget reloads when this changes
+                fs = os.stat(path("state.json"))            # the widget reloads when this changes
+                v = "%d-%d" % (fs.st_mtime_ns, fs.st_size)
             except OSError:
-                v = 0
+                v = ""
             return self._send(200, {"ok": True, "v": v, "syncing": sync_running()})
         if p == "/api/sync":
             if ROLE["widget"]:
@@ -2085,8 +2147,20 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/widget":
             return self._send(200, start_widget())
         if p == "/api/front":
-            if WIDGET["window"]:
+            if not ROLE["widget"] or not WIDGET["window"] or WIDGET.get("closing"):
+                return self._send(409, {"ok": False})
+            visible = widget_visible()
+            if visible:
                 threading.Thread(target=widget_level, args=(True,), daemon=True).start()
+            return self._send(200, {"ok": True, "widget": True, "visible": visible, "pid": os.getpid(),
+                                    "version": VERSION})
+        if p == "/api/quit":
+            win = WIDGET["window"]
+            if not ROLE["widget"] or not win:
+                return self._send(409, {"ok": False})
+            log("widget: asked to quit by a newer start")
+            widget_closing()
+            threading.Thread(target=win.destroy, daemon=True).start()
             return self._send(200, {"ok": True})
         if p == "/api/manual":
             return self._send(200, save_manual(body))
@@ -2202,6 +2276,7 @@ def main():
     ap.add_argument("--selftest", metavar="FILE", help="check a built copy and write the result to FILE")
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--front", action="store_true", help=argparse.SUPPRESS)   # widget opened from the app
     ap.add_argument("--debug-widget", action="store_true", help="widget: log UI-thread stalls and timings to app.log")
     ap.add_argument("--debug-bench", action="store_true", help=argparse.SUPPRESS)   # development
     a = ap.parse_args()
@@ -2220,8 +2295,8 @@ def main():
         sync()
         return
     if a.widget:
-        run_widget(a.port)
-        return
+        run_widget(a.port, a.front)
+        os._exit(0)     # the window is gone and the files are written: leave no thread keeping the process alive
     run_window(a.port, not a.no_open)
 
 

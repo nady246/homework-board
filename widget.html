@@ -211,6 +211,7 @@ async function ping() {
   try { const r = await api("/api/ping", {}); if (r && r.v !== undefined) { if (stateV !== null && r.v !== stateV) load(); stateV = r.v; } } catch (e) {}
 }
 if (!DEMO) { setInterval(ping, 5000); ping(); }
+if (!DEMO) { document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); }); window.addEventListener("focus", () => load()); }
 setInterval(load, 30000);
 window.addEventListener("focus", load);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
