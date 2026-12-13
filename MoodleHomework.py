@@ -1633,7 +1633,8 @@ def widget_native_setup():
 
 
 def widget_webview_setup(win):
-    """On the UI thread (WebView2 objects work only there): watches for WebView2 process failures.
+    """On the UI thread (WebView2 objects work only there): lets the page's header move the window natively
+    (CSS app-region: drag, no Python per mouse move), and watches for WebView2 process failures.
     Asynchronous: the calling thread does not wait."""
     from System import Action       # pythonnet, part of pywebview on Windows
     form = win.native
@@ -1649,11 +1650,15 @@ def widget_webview_setup(win):
                 core.ProcessFailed += widget_process_failed
             except Exception as e:
                 log("widget: cannot watch WebView2 processes: %s" % e)
-            # Not used: IsNonClientRegionSupportEnabled. In this window (a borderless WinForms form hosting
-            # WebView2 as a child window) it makes WebView2 take the press on the header, but nothing then
-            # moves the window, so the widget could not be dragged at all (found with real mouse input).
-            # The page instead calls api.drag() once on pointerdown, and Windows runs its own move loop.
-            WIDGET["native_drag"] = False
+            settings = core.Settings
+            if not hasattr(settings, "IsNonClientRegionSupportEnabled"):
+                log("native drag: not supported by this WebView2 SDK, the page moves the window instead")
+                return
+            if not settings.IsNonClientRegionSupportEnabled:
+                settings.IsNonClientRegionSupportEnabled = True
+                core.Reload()           # the setting applies from the next page load
+            WIDGET["native_drag"] = bool(settings.IsNonClientRegionSupportEnabled)
+            log("native drag: %s" % ("on" if WIDGET["native_drag"] else "could not turn on"))
         except Exception as e:
             log("native drag not available: %s" % e)
         finally:
@@ -1700,20 +1705,6 @@ class WidgetApi:
             _user32().SetWindowPos(hwnd, 0, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS)
         except Exception as e:
             log("widget fit: %s" % e)
-
-    @timed("api.drag")
-    def drag(self):
-        """Fallback when native drag is not available: one call when the header is pressed. Windows then
-        runs its own move loop, as if the title bar were dragged. No call per mouse move."""
-        hwnd = widget_hwnd()
-        if os.name != "nt" or not hwnd:
-            return
-        try:
-            u = _user32()
-            u.ReleaseCapture()
-            u.PostMessageW(hwnd, 0x00A1, 2, 0)      # WM_NCLBUTTONDOWN, HTCAPTION: asynchronous
-        except Exception as e:
-            log("widget drag: %s" % e)
 
     @timed("api.move")
     def move(self, x, y):
