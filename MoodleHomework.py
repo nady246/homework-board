@@ -293,7 +293,8 @@ def ui_watchdog(form):
                 form.BeginInvoke(Action(done.set))
             except Exception as e:
                 faulthandler.cancel_dump_traceback_later()
-                dlog("watchdog stopped: %s" % e)
+                if WIDGET["window"] is not None:      # not just the window closing
+                    dlog("watchdog stopped: %s" % str(e).splitlines()[0])
                 return
             late = None
             t_post = time.perf_counter()
