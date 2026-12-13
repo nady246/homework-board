@@ -1203,6 +1203,10 @@ def public_state():
         if WIDGET.get("stars") != n:
             log("widget: %d starred task(s) to show" % n)
             WIDGET["stars"] = n
+        look = (s.get("theme", "glass"), s.get("mode", "auto"))
+        if WIDGET.get("look") != look:
+            log("widget: theme %s, mode %s" % look)
+            WIDGET["look"] = look
         if it.get("opens") and it["opens"] <= now:
             it["opens"] = 0
     return {
@@ -2127,11 +2131,13 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path
         if p == "/api/ping":
             LAST_PING["t"] = time.time()
-            try:
-                fs = os.stat(path("state.json"))            # the widget reloads when this changes
-                v = "%d-%d" % (fs.st_mtime_ns, fs.st_size)
-            except OSError:
-                v = ""
+            v = ""                                          # the widget reloads when this changes:
+            for n in ("state.json", "settings.json"):       # tasks, stars, theme, widget options
+                try:
+                    fs = os.stat(path(n))
+                    v += "%d-%d;" % (fs.st_mtime_ns, fs.st_size)
+                except OSError:
+                    v += "-;"
             return self._send(200, {"ok": True, "v": v, "syncing": sync_running()})
         if p == "/api/sync":
             if ROLE["widget"]:
