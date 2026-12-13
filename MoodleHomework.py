@@ -76,7 +76,7 @@ def _keyring():
 ROLE = {"widget": False}    # True in the desktop widget's process
 
 APP = "MoodleHomework"
-VERSION = "2.1.3"
+VERSION = "2.1.4"
 BASE_URL = "https://moodle.bgu.ac.il/moodle"
 KEYRING_SERVICE = "moodle-homework-app"
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) moodle-homework-app"
