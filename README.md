@@ -112,7 +112,7 @@ The code is source-available, not open source in the usual sense. Third-party co
 - **הווידג'ט לשולחן העבודה:** `widget.html`
 - **המדריך שבתוך האפליקציה:** `guide.html`
 - **הסנכרון לגיליון (רשות):** `Code.gs`, סקריפט של Google Apps Script.
-- **חבילת החנות:** `msix/`. המניפסט, הלוגואים והסקריפט שממלא את המניפסט.
+- **חבילת החנות:** <code dir="ltr">msix/</code>. המניפסט, הלוגואים והסקריפט שממלא את המניפסט.
 - **בנייה והתקנת ניסיון:** `build_exe.bat`, `build_msix.bat`, `test_msix.bat`
 
 ### שלבי הבנייה
