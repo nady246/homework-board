@@ -9,7 +9,7 @@
 
 </div>
 
-[![Play the 20-second demo of Homework Board](docs/demo-poster.jpg)](../../releases/download/demo-video/homework-demo.mp4)
+![A 20-second demo of Homework Board](docs/demo.webp)
 
 *A 20-second demo. The assignments in it are made up. | סרטון הדגמה של 20 שניות. המטלות בו מומצאות.*
 
