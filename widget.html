@@ -1,77 +1,107 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl" data-style="glass" data-mode="light">
+<html lang="he" dir="rtl" data-mode="light" translate="no">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>משימות קרובות</title>
-<!-- No web fonts: the widget loads nothing from the network, so it shows at once, also offline.
-     Heebo / Assistant / Rubik are used when installed, otherwise Segoe UI (which has Hebrew). -->
+<!-- No web fonts: the widget loads nothing from the network, so it shows at once, also offline. Segoe UI has Hebrew. -->
 <style>
-:root{--r:16px;--font:"Heebo","Segoe UI",Arial,sans-serif;--sub:#e5484d;--warn:#e38b00;--ok:#2f9e66;--z:1;--op:#7c5cff}
-[data-style=clean][data-mode=light]{--bgc:245,246,248;--card:#fff;--ink:#14171c;--muted:#6a7280;--line:#e4e7ec;--accent:#2f6bff;--chip:#eef1f6}
-[data-style=clean][data-mode=dark]{--bgc:18,20,25;--card:#1d2027;--ink:#eceef2;--muted:#9097a3;--line:#2b303a;--accent:#6b97ff;--chip:#262a33}
-[data-style=glass]{--font:"Assistant","Segoe UI",Arial,sans-serif;--r:20px}
-[data-style=glass][data-mode=light]{--bgc:232,238,252;--card:rgba(255,255,255,.55);--ink:#111827;--muted:#4b5563;--line:rgba(255,255,255,.75);--accent:#0b72e7;--chip:rgba(255,255,255,.6)}
-[data-style=glass][data-mode=dark]{--bgc:17,22,40;--card:rgba(255,255,255,.1);--ink:#f3f6ff;--muted:#b9c2d6;--line:rgba(255,255,255,.16);--accent:#7cc4ff;--chip:rgba(255,255,255,.08)}
-[data-style=bold]{--font:"Rubik","Segoe UI",Arial,sans-serif;--r:18px}
-[data-style=bold][data-mode=light]{--bgc:255,248,239;--card:#fff;--ink:#1b1b1f;--muted:#6b6470;--line:#1b1b1f;--accent:#ff5a36;--chip:#ffe9d6}
-[data-style=bold][data-mode=dark]{--bgc:22,19,26;--card:#221d27;--ink:#fbf4ff;--muted:#b3a8bd;--line:#fbf4ff;--accent:#ff7a5c;--chip:#33293a}
+:root{--r:12px;--font:"Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;--z:1}
+[data-mode=light]{color-scheme:light;--bgc:249,250,251;--card:#fff;--ink:#16181d;--muted:#5f6775;--faint:#8a919d;--line:#e4e6eb;--hover:#f0f2f5;--accent:#2563eb;--late:#c83232;--soon:#a35f00;--ok:#1f8a5b;--op:#5b4bc4}
+[data-mode=dark]{color-scheme:dark;--bgc:26,28,32;--card:#222429;--ink:#e8eaed;--muted:#a2a9b4;--faint:#7c838f;--line:#30333a;--hover:#2a2d33;--accent:#7aa2ff;--late:#ff7b7b;--soon:#f0b45c;--ok:#4cc38a;--op:#a89bff}
+/* designs chosen in the app's Settings (data-style): clean is the plain look above */
+[data-style=glass]{--r:16px}
+[data-style=glass][data-mode=light]{--bgc:232,238,252;--card:rgba(255,255,255,.55);--line:rgba(255,255,255,.75);--hover:rgba(255,255,255,.5);--accent:#0b72e7;--muted:#4b5563}
+[data-style=glass][data-mode=dark]{--bgc:17,22,40;--card:rgba(255,255,255,.08);--line:rgba(255,255,255,.14);--hover:rgba(255,255,255,.07);--accent:#7cc4ff}
+[data-style=glass][data-mode=light] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(159,216,255,.65),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(255,198,224,.55),transparent 70%)}
+[data-style=glass][data-mode=dark] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(37,99,235,.33),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(190,24,93,.26),transparent 70%)}
+[data-style=bold][data-mode=light]{--bgc:255,248,239;--card:#fff;--ink:#1b1b1f;--muted:#6b6470;--line:#1b1b1f;--hover:#fff1e2;--accent:#ff5a36}
+[data-style=bold][data-mode=dark]{--bgc:22,19,26;--card:#221d27;--ink:#fbf4ff;--muted:#b3a8bd;--line:#4a4150;--hover:#2c2532;--accent:#ff7a5c}
+[data-style=bold] .head{background:var(--accent);color:#fff}
+[data-style=bold] .head .sub,[data-style=bold] .head .ib{color:#fff}
+[data-style=bold] .head .ib:hover{background:rgba(255,255,255,.2)}
+[data-style=bold] .list,[data-style=bold] .empty{border-width:2px}
+[data-style=bold] .head{margin-bottom:8px}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;overflow:hidden;background:rgb(var(--bgc))}
-body{font:calc(14px * var(--z))/1.4 var(--font);color:var(--ink)}
+[hidden]{display:none!important}
+html,body{margin:0;width:100%;max-width:100vw;overflow:hidden;background:rgb(var(--bgc))}
+body{font:calc(13.5px * var(--z))/1.4 var(--font);color:var(--ink);-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit}
 /* the window itself is the panel: solid, sized to its content, corners rounded by Windows */
 .panel{background:rgb(var(--bgc));display:flex;flex-direction:column;max-height:900px;overflow:hidden}
-.preview .panel{border-radius:var(--r);border:1px solid var(--line)}
-[data-style=glass][data-mode=light] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(159,216,255,.65),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(255,198,224,.55),transparent 70%)}
-[data-style=glass][data-mode=dark] .panel{background-image:radial-gradient(400px 260px at 100% 0,rgba(37,99,235,.33),transparent 70%),radial-gradient(400px 300px at 0 100%,rgba(190,24,93,.26),transparent 70%)}
-[data-style=bold] .panel{border:2px solid var(--line)}
+.preview .panel{border-radius:var(--r);border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.12)}
 /* Windows moves the window from the header by itself (app-region, WebView2 non-client regions) */
-.head{display:flex;align-items:center;gap:6px;padding:10px 12px 8px;cursor:default;user-select:none;app-region:drag;-webkit-app-region:drag}
+.head{display:flex;align-items:center;gap:4px;padding:10px 10px 8px 8px;padding-inline:12px 8px;cursor:default;user-select:none;app-region:drag;-webkit-app-region:drag}
 .head button{app-region:no-drag;-webkit-app-region:no-drag}
-[data-style=bold] .head{background:var(--accent);color:#fff;border-bottom:2px solid var(--line)}
-.head h1{font-size:calc(15px * var(--z));margin:0;font-weight:700;flex:1}
+.head h1{font-size:calc(14px * var(--z));margin:0;font-weight:600}
 .head .sub{font-size:calc(11.5px * var(--z));color:var(--muted);font-weight:400}
-[data-style=bold] .head .sub{color:#fff;opacity:.85}
-.ib{border:0;background:transparent;width:28px;height:28px;border-radius:8px;cursor:pointer;display:grid;place-items:center;opacity:.75;flex:none}
-.ib:hover{background:var(--chip);opacity:1}
-[data-style=bold] .ib:hover{background:rgba(255,255,255,.2)}
+.ib{border:0;background:transparent;width:28px;height:28px;border-radius:6px;cursor:pointer;display:grid;place-items:center;color:var(--muted);flex:none}
+.ib:hover{background:var(--hover);color:var(--ink)}
+.ib.on{color:var(--accent)}
 .ib svg{width:15px;height:15px}
-.list{overflow-y:auto;min-height:0;flex:0 1 auto;padding:2px 10px 10px;display:flex;flex-direction:column;gap:7px;scrollbar-width:thin}
-.it{display:grid;grid-template-columns:auto 1fr auto;gap:9px;align-items:center;padding:8px 10px;border-radius:12px;background:var(--card);border:1px solid var(--line);position:relative;overflow:hidden}
-[data-style=bold] .it{border-width:2px;box-shadow:2px 2px 0 var(--line)}
-.it::before{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:4px;background:var(--cc)}
-.ck{width:20px;height:20px;border-radius:50%;border:2px solid var(--muted);background:transparent;cursor:pointer;padding:0;display:grid;place-items:center}
+@media (max-width:270px){.head{gap:0}.ib{width:24px}} /* four buttons then take the room of three */
+.ib.busy svg{animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+.list{overflow-y:auto;min-height:0;flex:0 1 auto;margin:0 8px 8px;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:var(--r);scrollbar-width:thin}
+.list:empty{display:none}
+.it{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-top:1px solid var(--line)}
+.it:first-child{border-top:0}
+.it:hover{background:var(--hover)}
+/* drag to reorder: a grip on the start (right) side; the list never selects text or starts a native drag */
+.list{user-select:none;-webkit-user-select:none}
+.list *{-webkit-user-drag:none}
+.it.dr{grid-template-columns:auto auto 1fr auto;column-gap:8px;padding-inline-start:2px}
+.gr{cursor:grab;touch-action:none;color:var(--faint);font-size:15px;line-height:1;letter-spacing:-4px;padding:6px 6px 6px 8px;border-radius:6px;opacity:.75}
+.gr:hover,.it:hover .gr{opacity:1;color:var(--muted)}
+.gr:hover{background:var(--hover);color:var(--ink)}
+.list.sorting,.list.sorting *{cursor:grabbing!important}
+.it.lift{background:var(--card);box-shadow:0 8px 24px rgba(0,0,0,.25);border-radius:8px;transform:scale(1.02);position:relative;z-index:2;opacity:1;transition:transform .15s,box-shadow .15s,border-radius .15s}
+.list.sorting .it:not(.lift){transition:transform .12s}
+/* group by course: a small header per course, not draggable and not interactive */
+.ch{font-size:calc(11px * var(--z));font-weight:700;color:var(--muted);padding:8px 12px 3px;margin-top:6px;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ch:first-child{margin-top:0}
+.ch::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--cc);margin-inline-end:6px;vertical-align:middle}
+.ch + .it{border-top:0}
+.foot .tip{color:var(--muted)}
+.foot .reset{border:0;background:transparent;color:var(--accent);cursor:pointer;padding:0;font:inherit;margin-inline-start:auto}
+.ck{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--faint);background:transparent;cursor:pointer;padding:0}
 .ck:hover{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 15%,transparent)}
-.t{font-weight:600;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t{font-weight:500;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .t:hover{color:var(--accent)}
-.m{font-size:calc(11.5px * var(--z));color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.m b{color:var(--sub);font-weight:700}
-.m .star{color:#f5a524}
-.op{font-size:calc(11px * var(--z));font-weight:700;padding:3px 7px;border-radius:999px;white-space:nowrap;color:var(--op);background:color-mix(in srgb,var(--op) 15%,transparent)}
-.it.later{opacity:.8}
-.d{font-size:calc(12px * var(--z));font-weight:700;padding:3px 8px;border-radius:999px;background:var(--chip);white-space:nowrap}
-.d.late{color:var(--sub);background:color-mix(in srgb,var(--sub) 14%,transparent)}
-.d.soon{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
-.empty{text-align:center;color:var(--muted);padding:16px 14px 18px}
-.foot{font-size:calc(11px * var(--z));color:var(--muted);padding:0 12px 8px;display:flex;gap:6px}
-.fade{animation:f .25s ease}
-@keyframes f{from{opacity:0;transform:translateY(4px)}}
-@media (prefers-reduced-motion:reduce){*{animation:none!important}}
-</style>
+.m{font-size:calc(11.5px * var(--z));color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center}
+.m i{width:6px;height:6px;border-radius:50%;background:var(--cc);flex:none}
+.m b{color:var(--late);font-weight:600;flex:none}
+.m .star{flex:none}
+.m span:last-child{overflow:hidden;text-overflow:ellipsis}
+.m .star{color:#d99a00}
+.op{font-size:calc(11.5px * var(--z));font-weight:600;white-space:nowrap;color:var(--op)}
+.it.later .t{color:var(--muted)}
+.d{font-size:calc(12px * var(--z));font-weight:600;white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums}
+.d.late{color:var(--late)}
+.d.soon{color:var(--soon)}
+.empty{text-align:center;color:var(--muted);padding:14px 14px 16px;margin:0 8px 8px;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+.foot{font-size:calc(11px * var(--z));color:var(--faint);padding:0 12px 8px;display:flex;gap:6px}
+.foot:empty{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
 </head>
 <body>
 <div class="panel" id="panel">
   <div class="head" id="head" title="גוררים מכאן כדי להזיז">
     <div style="flex:1"><h1>המשימות הקרובות</h1><div class="sub" id="sub"></div></div>
+    <button class="ib" id="openApp" title="פתיחת האפליקציה המלאה" aria-label="פתיחת האפליקציה המלאה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 13v6a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-6"/><path d="M9 3H3v6M14 14L3 3"/></svg></button>
     <button class="ib" id="refresh" title="סנכרון"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
     <button class="ib" id="pin" title="תמיד מעל"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 17v5M5 17h14l-2-6V5h1V3H6v2h1v6z"/></svg></button>
     <button class="ib" id="close" title="סגירה"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div class="list" id="list"></div>
+  <div class="empty" id="emptyBox" hidden></div>
   <div class="foot" id="foot"></div>
 </div>
 <script>
+/* no message boxes over the desktop. The empty setters matter: pywebview puts its own alert() in later */
+for (const [n, r] of [["alert", undefined], ["confirm", false], ["prompt", null]])
+  Object.defineProperty(window, n, {get: () => () => r, set() {}});
 {
 const TOKEN = "__TOKEN__";
 const DEMO = TOKEN.startsWith("__");
@@ -86,12 +116,13 @@ const demo = {items:[
   {key:"6", course:"משוואות דיפרנציאליות חלקיות", name:"תרגיל בית 10", submit:true, due:now()+9*D, opens:now()+2.3*D, status:"ייפתח", first_seen:0, done:false},
   {key:"m:1", course:"דינמיקה", name:"לחזור על הרצאה 6", submit:false, due:now()+2*D, status:"פתוח", first_seen:0, done:false, manual:true},
   {key:"5", course:"טכנולוגיות ייצור", name:"דף 3", submit:false, due:0, status:"", first_seen:now()-3*D, done:false}
-], last_sync:now()-1500, syncing:false, settings:{theme:"glass", mode:"auto", widget:{count:6, scale:100, width:330, on_top:false, only_submit:false, fill:true, courses:[]}}};
+], last_sync:now()-1500, syncing:false, settings:{mode:"auto", widget:{count:6, scale:100, width:330, on_top:false, only_submit:false, fill:true, courses:[]}}};
 
 async function api(p, body) {
-  if (DEMO) { if (p === "/api/state") { const st = JSON.parse(JSON.stringify(demo)); try { const q = new URLSearchParams(location.search); if (q.get("theme")) st.settings.theme = q.get("theme"); if (q.get("mode")) st.settings.mode = q.get("mode"); } catch (e) {} return st; }
+  if (DEMO) { if (p === "/api/state") { const st = JSON.parse(JSON.stringify(demo)); try { const q = new URLSearchParams(location.search); if (q.get("mode")) st.settings.mode = q.get("mode"); if (q.get("theme")) st.settings.theme = q.get("theme"); } catch (e) {} return st; }
     if (p === "/api/done") { const x = demo.items.find(i => i.key === body.key); if (x) x.done = body.done; }
-    if (p === "/api/pin") { const x = demo.items.find(i => i.key === body.key); if (x) x.pinned = body.on; } return {ok:true}; }
+    if (p === "/api/pin") { const x = demo.items.find(i => i.key === body.key); if (x) x.pinned = body.on; }
+    if (p === "/api/order") demo.widget_order = body.keys.slice(); return {ok:true}; }
   const r = await fetch(p, {method: body === undefined ? "GET" : "POST", headers:{"X-Token": TOKEN, "Content-Type":"application/json"}, body: body === undefined ? undefined : JSON.stringify(body)});
   return r.json();
 }
@@ -102,7 +133,8 @@ function hue(n) { let h = 0; for (const c of n) h = (h * 31 + c.codePointAt(0)) 
 function due(x) {
   if (!x.due) return null;
   const diff = x.due - now();
-  if (diff < 0 || x.status === "עבר המועד") return {c:"late", t:"באיחור"};
+  if (x.status === "עבר המועד" || (diff < 0 && (x.manual || x.status === "פתוח"))) return {c:"late", t:"באיחור"};
+  if (diff < 0) return {c:"", t:"המועד עבר"};
   const h = Math.floor(diff / 3600), d = Math.floor(diff / D);
   if (h < 24) return {c:"soon", t: h < 1 ? "עוד פחות משעה" : `עוד ${h} שע׳`};
   if (d < 3) return {c:"soon", t: d === 1 ? "מחר" : `עוד ${d} ימים`};
@@ -112,8 +144,10 @@ const fmt = t => new Date(t * 1000).toLocaleString("he-IL", {day:"numeric", mont
 const later = x => x.opens && x.opens > now();
 function order(a, b) {
   if (later(a) !== later(b)) return later(a) ? 1 : -1;
-  const la = !!(a.status === "עבר המועד" || (a.due && a.due < now())), lb = !!(b.status === "עבר המועד" || (b.due && b.due < now()));
-  if (la !== lb) return la ? -1 : 1;
+  const late = x => x.status === "עבר המועד" || !!(x.due && x.due < now() && (x.manual || x.status === "פתוח"));
+  const gone = x => !!(x.due && x.due < now()) && !late(x);
+  if (late(a) !== late(b)) return late(a) ? -1 : 1;
+  if (gone(a) !== gone(b)) return gone(a) ? 1 : -1;
   const da = a.due || 9e15, db = b.due || 9e15;
   if (da !== db) return da - db;
   if (a.submit !== b.submit) return a.submit ? -1 : 1;
@@ -123,62 +157,242 @@ let lastTop = null, lastFit = "";
 function pick(w) {
   let open = S.items.filter(x => !x.done);
   const pinned = open.filter(x => x.pinned).sort(order);
-  if (w.fill === false) return {list: pinned, total: pinned.length};
+  if (w.fill === false) return {list: byUser(pinned), total: pinned.length};
   let rest = open.filter(x => !x.pinned);
   if (w.only_submit) rest = rest.filter(x => x.submit);
   if (w.courses && w.courses.length) rest = rest.filter(x => w.courses.includes(x.course));
   rest.sort(order);
-  const all = pinned.concat(rest);
-  return {list: all.slice(0, Math.max(w.count || 6, pinned.length)), total: all.length};
+  const all = pinned.concat(rest);     // which tasks fit is decided by stars and dates; the dragged order only arranges them
+  return {list: byUser(all.slice(0, Math.max(w.count || 6, pinned.length))), total: all.length};
 }
+/* the order the user dragged: those tasks first, in that order; every other task after them, by date */
+function byUser(list) {
+  const o = Array.isArray(S.widget_order) ? S.widget_order : [];
+  if (!o.length) return list;
+  const at = new Map(o.map((k, i) => [k, i]));
+  return list.filter(x => at.has(x.key)).sort((a, b) => at.get(a.key) - at.get(b.key))
+    .concat(list.filter(x => !at.has(x.key)));
+}
+/* FLIP: when the list is rebuilt or reordered, rows slide from their old place to the new one (shorter with reduced motion) */
+const FLIP = new WeakMap();
+function flipBegin(container, rowSelector, keyOf, ms) {
+  const quick = matchMedia("(prefers-reduced-motion: reduce)").matches;     // Windows "Animation effects" off: a shorter slide, not none
+  const shown = el => { const b = el.getBoundingClientRect(); return b.width || b.height ? b : null; };
+  const old = new Map();
+  container.querySelectorAll(rowSelector).forEach(el => { const k = keyOf(el), b = shown(el); if (k != null && b) old.set(k, b.top); });
+  return skip => {
+    if (!old.size) return;
+    container.querySelectorAll(rowSelector).forEach(el => {
+      if (el === skip) return;
+      const prev = FLIP.get(el); if (prev) { prev.cancel(); FLIP.delete(el); }
+      const k = keyOf(el), b = shown(el);
+      if (!b) return;
+      if (!old.has(k)) { FLIP.set(el, el.animate([{opacity: 0}, {opacity: 1}], {duration: quick ? 120 : 200, easing: "ease-out"})); return; }
+      const dy = old.get(k) - b.top;
+      if (Math.abs(dy) > 1) FLIP.set(el, el.animate([{transform: `translateY(${dy}px)`}, {transform: "none"}], {duration: quick ? Math.min(ms || 320, 180) : (ms || 320), easing: "cubic-bezier(.2,.8,.2,1)"}));
+    });
+  };
+}
+const SORT = {on: false, pending: false};      // while a task is being dragged the list is not rebuilt
+let openNote = null;      // while an error note is shown, a refresh does not wipe it
 function render() {
   if (!S) return;
+  if (SORT.on) { SORT.pending = true; return; }
   const st = S.settings, w = st.widget || {};
   const mode = st.mode === "auto" || !st.mode ? (mq.matches ? "dark" : "light") : st.mode;
-  document.documentElement.dataset.style = st.theme || "glass";
   document.documentElement.dataset.mode = mode;
+  document.documentElement.dataset.style = ["clean", "glass", "bold"].includes(st.theme) ? st.theme : "clean";
   document.documentElement.style.setProperty("--z", (w.scale || 100) / 100);
-  $("pin").style.opacity = w.on_top ? 1 : "";
+  $("pin").classList.toggle("on", !!w.on_top); $("refresh").classList.toggle("busy", !!S.syncing);
   $("pin").title = w.on_top ? "תמיד מעל החלונות: פועל" : "תמיד מעל החלונות: כבוי (הווידג'ט יושב על שולחן העבודה)";
   if (lastTop !== !!w.on_top && hasApi()) { lastTop = !!w.on_top; window.pywebview.api.set_on_top(lastTop); }
   const {list, total} = pick(w);
   const light = mode === "light";
-  $("sub").textContent = S.syncing ? "מסנכרן..." : total ? `${total} פתוחות` : "";
+  if (!openNote) $("sub").textContent = S.syncing ? "מסנכרן..." : total ? `${total} פתוחות` : "";
   const emptyMsg = !S.last_sync && !S.items.length ? "פותחים את האפליקציה ומסנכרנים פעם ראשונה."
-    : w.fill === false ? "עוד לא בחרת משימות לווידג'ט. מסמנים כוכב ליד משימה באפליקציה." : "אין משימות פתוחות. כל הכבוד!";
-  $("list").innerHTML = list.length ? list.map(x => {
+    : w.fill === false ? "עוד לא בחרת משימות לווידג'ט. מסמנים כוכב ליד משימה באפליקציה." : "אין משימות פתוחות.";
+  const flip = flipBegin($("list"), ".it[data-key]", r => r.dataset.key);
+  const item = x => {
     const d = later(x) ? null : due(x);
-    return `<div class="it${later(x) ? " later" : ""}" style="--cc:hsl(${hue(x.course)} 70% ${light ? 48 : 62}%)">
+    return `<div class="it dr${later(x) ? " later" : ""}" data-key="${esc(x.key)}" data-course="${esc(x.course)}" style="--cc:hsl(${hue(x.course)} 55% ${light ? 50 : 62}%)">
+      <span class="gr" title="גוררים כדי לסדר" aria-label="גוררים כדי לסדר">⋮⋮</span>
       <button class="ck" data-k="${esc(x.key)}" title="סמן כבוצע"></button>
       <div><div class="t" data-o="${esc(x.key)}" title="${esc(x.name)}">${esc(x.name)}</div>
-        <div class="m">${x.pinned ? '<span class="star" title="נבחרה לווידג\'ט">★</span> ' : ""}${x.submit ? "<b>להגשה</b> · " : ""}${esc(x.course)}</div></div>
-      ${later(x) ? `<span class="op" title="המשימה מתוזמנת ועוד לא נפתחה">נפתח ${esc(fmt(x.opens))}</span>` : d ? `<span class="d ${d.c}">${esc(d.t)}</span>` : "<span></span>"}</div>`;
-  }).join("") : `<div class="empty">${emptyMsg}</div>`;
+        <div class="m">${x.pinned ? '<span class="star" title="נבחרה לווידג\'ט">★</span>' : ""}<i></i>${x.changed && !x.done ? '<b style="color:var(--accent)" title="השתנתה במודל">עודכנה</b>' : ""}${x.submit ? "<b>להגשה</b>" : ""}<span>${esc(x.course)}</span></div></div>
+      ${later(x) ? `<span class="op" title="המשימה מתוזמנת ועוד לא נפתחה">נפתחת ${esc(fmt(x.opens))}</span>` : d ? `<span class="d ${d.c}">${esc(d.t)}</span>` : "<span></span>"}</div>`;
+  };
+  // group by course: courses in the order of their first task, each course's tasks in the list's (the user's) order
+  const groups = new Map();
+  if (w.group_course) for (const x of list) { if (!groups.has(x.course)) groups.set(x.course, []); groups.get(x.course).push(x); }
+  $("list").innerHTML = !list.length ? "" : !w.group_course ? list.map(item).join("")
+    : [...groups].map(([c, xs]) => `<div class="ch" data-course="${esc(c)}" style="--cc:hsl(${hue(c)} 55% ${light ? 50 : 62}%)">${esc(c)}</div>` + xs.map(item).join("")).join("");
+  $("emptyBox").hidden = !!list.length; $("emptyBox").textContent = emptyMsg;
   const t = S.last_sync ? Math.round((now() - S.last_sync) / 60) : null;
   $("foot").textContent = t === null ? "" : t < 60 ? `עודכן לפני ${t} דק׳` : `עודכן לפני ${Math.round(t / 60)} שע׳`;
+  if (list.length > 1 && !tipSeen()) $("foot").insertAdjacentHTML("beforeend", '<span class="tip">· גוררים את ⋮⋮ כדי לסדר</span>');
+  if (Array.isArray(S.widget_order) && S.widget_order.length)
+    $("foot").insertAdjacentHTML("beforeend", '<button class="reset" id="sortReset" title="חזרה לסדר לפי תאריך הגשה">לסדר לפי תאריך</button>');
   fit();
+  flip();
 }
 /* the window takes the size of its content: one call only when the size really changes */
 function fit() {
   if (!hasApi() || !S) return;
   const w = S.settings.widget || {};
   const width = Math.round((w.width || 330) * (w.scale || 100) / 100);
-  if (Math.abs(document.documentElement.clientWidth - width) > 1) document.body.style.width = width + "px";
-  const h = Math.ceil($("panel").getBoundingClientRect().height);
-  const key = width + "x" + h;
+  const pin = Math.abs(document.documentElement.clientWidth - width) > 1;
+  /* never taller than the screen (a small screen at 200-300% scaling): the list scrolls instead */
+  const below = (screen.availTop || 0) + screen.availHeight - window.screenY;     // room under the widget's top edge
+  const most = Math.min(900, screen.availHeight || 900);
+  if (pin) { document.body.style.width = width + "px"; document.body.style.maxWidth = "none"; }
+  const tall = max => { $("panel").style.maxHeight = Math.max(200, max) + "px"; return Math.ceil($("panel").getBoundingClientRect().height); };
+  const top = $("list").scrollTop, want = tall(most), h = tall(below > 0 ? Math.min(most, below) : most);     // want: with enough room
+  $("list").scrollTop = top;
+  if (pin) { document.body.style.width = ""; document.body.style.maxWidth = ""; }
+  const key = width + "x" + h + "x" + want;
   if (key === lastFit) return;
   lastFit = key;
-  window.pywebview.api.fit(width, h);
+  window.pywebview.api.fit(width, h, want);
 }
-window.addEventListener("pywebviewready", () => { lastTop = null; render(); });
-async function load() { try { S = await api("/api/state"); render(); } catch (e) {} }
-$("list").addEventListener("click", async e => {
-  const c = e.target.closest(".ck");
-  if (c) { const x = S.items.find(i => i.key === c.dataset.k); if (x) { x.done = true; render(); api("/api/done", {key:x.key, done:true}).catch(() => {}); } return; }
-  const o = e.target.closest("[data-o]");
-  if (o) { o.style.opacity = .5; setTimeout(() => o.style.opacity = "", 900); api("/api/open", {key:o.dataset.o}).catch(() => {}); }
+let resizeRaf = 0;
+window.addEventListener("resize", () => {
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    if (lastFit) {
+      const [fw, fh] = lastFit.split("x").map(Number);
+      if (Math.abs(document.documentElement.clientWidth - fw) <= 1 && Math.abs(document.documentElement.clientHeight - fh) <= 1) return;
+    }
+    lastFit = "";
+    fit();
+  });
 });
-$("refresh").onclick = async () => { S.syncing = true; render(); await api("/api/sync", {}); await load(); const iv = setInterval(async () => { await load(); if (!S.syncing) clearInterval(iv); }, 2000); };
+/* the display scaling or the monitor changed, or the widget was moved and stays put: fit the new place */
+const place = () => screen.availHeight + "," + (screen.availTop || 0) + "," + window.screenY;
+let placeNow = place(), placeFit = placeNow;
+setInterval(() => {
+  const p = place(), still = p === placeNow;
+  placeNow = p;
+  if (still && p !== placeFit) { placeFit = p; lastFit = ""; fit(); }
+}, 1000);
+window.addEventListener("pywebviewready", () => { lastTop = null; render(); });
+async function load() { try { const s = await api("/api/state"); if (s && s.items) { S = s; render(); } } catch (e) {} }
+function showNote(r) {
+  if (r && r.ok === false && r.note) {        // show launch error briefly, then restore the task count
+    $("sub").textContent = r.note; fit();
+    clearTimeout(openNote);
+    openNote = setTimeout(() => { openNote = null; render(); }, 4000);
+  }
+}
+$("list").addEventListener("click", async e => {
+  if (SORT.moved || e.target.closest(".gr")) return;     // the end of a drag is not a click on the task
+  const c = e.target.closest(".ck");
+  if (c) { const x = S.items.find(i => i.key === c.dataset.k); if (x) { x.done = true; render(); api("/api/done", {key:x.key, done:true}).then(r => { if (r && r.ok === false) load(); }).catch(() => {}); } return; }
+  const o = e.target.closest("[data-o]");
+  if (o) { o.style.opacity = .5; setTimeout(() => o.style.opacity = "", 900); api("/api/open", {key:o.dataset.o}).then(showNote).catch(() => {}); }
+});
+/* sync: one follow-up timer at a time, and it always stops (also when the app is not answering) */
+let syncIv = null;
+$("refresh").onclick = async () => {
+  if (!S || syncIv) return;
+  S.syncing = true; render();
+  try { await api("/api/sync", {}); } catch (e) {}
+  await load();
+  let n = 0;
+  syncIv = setInterval(async () => { n++; await load(); if (!S || !S.syncing || n > 90) { clearInterval(syncIv); syncIv = null; } }, 2000);
+};
+/* the widget never starts or accepts a native drag: no dragged text or link, and nothing dropped on it
+   (a dropped link or file would replace the widget's page) */
+document.addEventListener("dragstart", e => e.preventDefault());
+document.addEventListener("dragover", e => { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "none"; });
+document.addEventListener("drop", e => e.preventDefault());
+/* drag to reorder: from the ⋮⋮ grip at once, or from anywhere on a task after a small move.
+   Pointer events only (no HTML drag and drop); the list holds the pointer capture, so the window
+   itself never moves and moving the rows around never loses the drag. */
+const TIP = "mh-widget-drag-tip";
+function tipSeen() { try { return localStorage.getItem(TIP) === "1"; } catch (e) { return true; } }
+{
+  const list = $("list");
+  let d = null;
+  const rows = () => [...list.querySelectorAll(".it[data-key]")];
+  const move = ref => { const flip = flipBegin(list, ".it[data-key]", r => r.dataset.key, 160); list.insertBefore(d.row, ref); flip(d.row); };
+  const finish = save => {
+    if (!d) return;
+    const g = d; d = null;
+    try { list.releasePointerCapture(g.id); } catch (e) {}
+    clearInterval(g.scroll);
+    list.classList.remove("sorting");
+    if (g.row) g.row.classList.remove("lift");
+    SORT.on = false;
+    if (g.started) { SORT.moved = true; setTimeout(() => { SORT.moved = false; }, 0); }
+    if (g.started && save) {
+      const keys = rows().map(r => r.dataset.key);
+      if (keys.join("\n") !== g.before) {
+        const shown = new Set(keys);
+        const old = Array.isArray(S.widget_order) ? S.widget_order : [];
+        S.widget_order = keys.concat(old.filter(k => !shown.has(k)));
+        try { localStorage.setItem(TIP, "1"); } catch (e) {}
+        api("/api/order", {keys: S.widget_order}).catch(() => {});
+      }
+    }
+    if (SORT.pending || (g.started && !save)) { SORT.pending = false; render(); }
+    else if (g.started) render();
+  };
+  list.addEventListener("pointerdown", e => {
+    if ((d && d.started) || e.button !== 0 || !S) return;
+    d = null;
+    const row = e.target.closest(".it[data-key]");
+    if (!row || e.target.closest(".ck")) return;
+    const grip = !!e.target.closest(".gr");
+    d = {id: e.pointerId, row, y: e.clientY, grip, started: false, scroll: null, vy: 0,
+         course: list.querySelector(".ch") ? row.dataset.course : null,     // grouped: the row stays in its course
+         before: rows().map(r => r.dataset.key).join("\n")};
+    if (grip) { e.preventDefault(); start(); }    // a plain click on a task still opens it: no capture yet
+  });
+  function start() {
+    try { list.setPointerCapture(d.id); } catch (e) {}
+    d.started = true; SORT.on = true;
+    if (hasApi() && window.pywebview.api.hold) window.pywebview.api.hold().catch(() => {});
+    list.classList.add("sorting"); d.row.classList.add("lift");
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    d.scroll = setInterval(() => { if (d && d.vy) list.scrollTop += d.vy; }, 30);
+  };
+  list.addEventListener("pointermove", e => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.started) {
+      if (!(e.buttons & 1)) { d = null; return; }     // the button went up outside the list
+      if (Math.abs(e.clientY - d.y) < 6) return;
+      start();
+    }
+    e.preventDefault();
+    const box = list.getBoundingClientRect();
+    d.vy = e.clientY < box.top + 18 ? -8 : e.clientY > box.bottom - 18 ? 8 : 0;
+    for (const r of rows()) {
+      if (r === d.row || (d.course != null && r.dataset.course !== d.course)) continue;
+      const b = r.getBoundingClientRect(), mid = b.top + b.height / 2;
+      if (e.clientY > b.top && e.clientY < mid && r.previousElementSibling !== d.row && r !== d.row.nextElementSibling) { move(r); break; }
+      if (e.clientY >= mid && e.clientY < b.bottom && r.nextElementSibling !== d.row) { move(r.nextElementSibling); break; }
+    }
+  });
+  list.addEventListener("pointerup", e => { if (d && e.pointerId === d.id) finish(true); });
+  list.addEventListener("pointercancel", () => finish(false));
+  list.addEventListener("lostpointercapture", () => finish(true));
+  window.addEventListener("blur", () => finish(true));
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && d) finish(false); });
+}
+$("foot").addEventListener("click", e => {
+  if (!e.target.closest("#sortReset") || !S) return;
+  S.widget_order = []; render();
+  api("/api/order", {keys: []}).catch(() => {});
+});
+let openBusy = false;
+$("openApp").onclick = () => {
+  if (openBusy) return;
+  openBusy = true;
+  const b = $("openApp"); b.style.opacity = .5;
+  setTimeout(() => { openBusy = false; b.style.opacity = ""; }, 1500);
+  api("/api/window", {}).then(showNote).catch(() => {});
+};
 $("pin").onclick = () => { const w = S.settings.widget; w.on_top = !w.on_top; render(); if (!hasApi()) api("/api/settings", {widget:{on_top:w.on_top}}).catch(() => {}); };
 $("close").onclick = () => { if (hasApi()) window.pywebview.api.close(); else window.close(); };
 if (DEMO && window.parent !== window) document.body.classList.add("preview");
@@ -186,23 +400,27 @@ if (DEMO && window.parent !== window) document.body.classList.add("preview");
    reach the page. If native drag is off, this moves it instead: one request at a time, never a flood. */
 {
   const head = $("head");
-  let drag = null, busy = false, want = null;
+  let drag = false, busy = false, needStart = false, needMove = false;
   const send = async () => {
-    if (busy || !want) return;
-    const [x, y] = want; want = null; busy = true;
-    try { await window.pywebview.api.move(x, y); } catch (e) {}
-    busy = false; if (want) send();
+    if (busy || (!needStart && !needMove)) return;
+    const start = needStart;
+    if (start) needStart = false; else needMove = false;
+    busy = true;
+    try { await window.pywebview.api.drag(start); } catch (e) {}
+    busy = false;
+    if (needStart || needMove) send();
   };
   head.addEventListener("pointerdown", e => {
     if (e.button !== 0 || e.target.closest("button") || !hasApi()) return;
-    drag = {sx: e.screenX, sy: e.screenY, wx: window.screenX, wy: window.screenY};
+    drag = true; needStart = true; needMove = false;
     head.setPointerCapture(e.pointerId);
+    send();
   });
   head.addEventListener("pointermove", e => {
     if (!drag) return;
-    want = [drag.wx + e.screenX - drag.sx, drag.wy + e.screenY - drag.sy]; send();
+    needMove = true; send();
   });
-  const end = () => { drag = null; };
+  const end = () => { drag = false; needMove = false; };
   head.addEventListener("pointerup", end); head.addEventListener("pointercancel", end);
 }
 /* the ping tells when state.json changed (a sync finished in another process, a task ticked in the app) */
@@ -213,8 +431,6 @@ async function ping() {
 if (!DEMO) { setInterval(ping, 5000); ping(); }
 if (!DEMO) { document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); }); window.addEventListener("focus", () => load()); }
 setInterval(load, 30000);
-window.addEventListener("focus", load);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 load();
 }
 </script>

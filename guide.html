@@ -1,41 +1,41 @@
 <!DOCTYPE html>
-<html lang="he" dir="rtl">
+<html lang="he" dir="rtl" translate="no">
 <head>
 <meta charset="utf-8">
+<meta name="google" content="notranslate">
+<link rel="icon" type="image/png" sizes="256x256" href="/icon.png">
+<link rel="icon" href="/favicon.ico" sizes="any">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>מדריך: לוח שיעורי בית</title>
-<meta name="claude:search" content="Hebrew step-by-step guide for a small Windows app that lists homework from a university Moodle: installing, the Windows SmartScreen warning, first sign-in, filtering by course, opening a task in Chrome already signed in, design themes, the desktop widget, automatic sync, optional Google Sheets, privacy and troubleshooting.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<meta name="claude:search" content="Hebrew step-by-step guide for a small Windows app that lists homework from a university Moodle: installing, the Windows SmartScreen warning, first sign-in, filtering by course, opening a task in Chrome already signed in, light and dark mode, the desktop widget, starting with Windows, automatic sync, optional Google Sheets, privacy and troubleshooting.">
 <style>
-:root{--bg:#f6f7fb;--card:#fff;--ink:#151821;--muted:#5d6577;--line:#e3e6ee;--accent:#2f6bff;--accent2:#7c3aed;--soft:#eef3ff;--warn:#b45309;--warnbg:#fff7e6;--ok:#15803d;--okbg:#ecfdf3;--code:#f1f3f8}
-@media (prefers-color-scheme:dark){:root{--bg:#0e1015;--card:#171a21;--ink:#eceef3;--muted:#9aa2b2;--line:#272b35;--accent:#6b97ff;--accent2:#a78bfa;--soft:#1a2340;--warn:#fbbf24;--warnbg:#2a2110;--ok:#4ade80;--okbg:#10251a;--code:#20242d}}
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#5f6775;--line:#e4e6eb;--accent:#2563eb;--soft:#eef3fe;--warn:#b45309;--warnbg:#fff7e6;--ok:#15803d;--okbg:#ecfdf3;--code:#f1f3f8}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1015;--card:#171a21;--ink:#eceef3;--muted:#9aa2b2;--line:#272b35;--accent:#7aa2ff;--soft:#1e2636;--warn:#fbbf24;--warnbg:#2a2110;--ok:#4ade80;--okbg:#10251a;--code:#20242d}}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:20px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.7 "Heebo","Segoe UI",Arial,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 "Segoe UI Variable Text","Segoe UI",system-ui,Arial,sans-serif;overflow-x:clip}
 a{color:var(--accent)}
-.hero{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;padding:56px 24px 64px}
+.hero{background:var(--card);border-bottom:1px solid var(--line);padding:44px 24px 56px}
 .hero .in{max-width:1080px;margin:0 auto}
-.hero h1{font-size:clamp(30px,5vw,46px);line-height:1.15;margin:0 0 12px;font-weight:800;text-wrap:balance}
-.hero p{font-size:19px;max-width:640px;margin:0;opacity:.92}
+.hero h1{font-size:clamp(30px,5vw,46px);line-height:1.15;margin:0 0 12px;font-weight:600;text-wrap:balance}
+.hero p{font-size:18px;max-width:640px;margin:0;color:var(--muted)}
 .pills{display:flex;gap:10px;flex-wrap:wrap;margin-top:24px}
-.pill{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3);padding:6px 14px;border-radius:999px;font-size:14.5px}
+.pill{background:var(--soft);color:var(--accent);padding:6px 14px;border-radius:999px;font-size:14.5px}
 .layout{max-width:1080px;margin:-30px auto 0;padding:0 24px 60px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:28px;align-items:start}
-nav{position:sticky;top:20px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 10px}
+nav{position:sticky;top:20px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 10px}
 nav b{display:block;font-size:13px;color:var(--muted);padding:0 10px 6px}
 nav a{display:block;padding:6px 10px;border-radius:9px;color:var(--ink);text-decoration:none;font-size:15px}
 nav a:hover{background:var(--soft)}
 nav a span{color:var(--muted);display:inline-block;width:22px}
 main{display:grid;gap:22px}
-section{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px 28px}
-h2{font-size:24px;margin:0 0 6px;display:flex;align-items:center;gap:12px;line-height:1.3}
-h2 .n{flex:none;width:36px;height:36px;border-radius:11px;background:var(--soft);color:var(--accent);display:grid;place-items:center;font-size:17px;font-weight:800}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:26px 28px}
+h2{font-size:22px;font-weight:600;margin:0 0 6px;display:flex;align-items:center;gap:12px;line-height:1.3}
+h2 .n{flex:none;width:36px;height:36px;border-radius:8px;background:var(--soft);color:var(--accent);display:grid;place-items:center;font-size:16px;font-weight:600}
 h3{font-size:18px;margin:22px 0 6px}
 .lead{color:var(--muted);margin:0 0 14px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:14px}
 .c{border:1px solid var(--line);border-radius:14px;padding:14px 16px}
-.c .e{font-size:24px;line-height:1}
-.c b{display:block;margin:8px 0 2px}
+.c b{display:block;margin:0 0 2px}
 .c span{color:var(--muted);font-size:15px}
 ol.steps{list-style:none;counter-reset:s;padding:0;margin:14px 0 0;display:grid;gap:12px}
 ol.steps>li{counter-increment:s;position:relative;padding:2px 46px 2px 0}
@@ -67,11 +67,6 @@ code{background:var(--code);padding:1px 6px;border-radius:6px;font-size:14.5px;d
 .task{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin-top:8px;border-inline-start:4px solid #e5484d}
 .task .o{width:16px;height:16px;border-radius:50%;border:2px solid var(--muted);flex:none}
 .task .d{margin-inline-start:auto;font-size:12px;font-weight:700;color:#e38b00;background:var(--warnbg);padding:2px 8px;border-radius:99px}
-.themes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
-.th{border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.th .pv{height:84px;position:relative}
-.th .pv i{position:absolute;inset-inline:12px;height:14px;border-radius:5px}
-.th div:last-child{padding:8px 12px;font-size:14.5px}
 .wg{width:250px;border-radius:16px;background:var(--card);border:1px solid var(--line);padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.12);margin:16px auto}
 .wg b{font-size:14px}
 .wg .r{font-size:13px;background:var(--bg);border-radius:9px;padding:6px 9px;margin-top:6px;display:flex;justify-content:space-between}
@@ -79,7 +74,7 @@ details{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin
 details summary{cursor:pointer;font-weight:600}
 details[open] summary{margin-bottom:6px}
 .foot{text-align:center;color:var(--muted);font-size:14px;padding:10px}
-@media (max-width:860px){.layout{grid-template-columns:1fr}nav{position:static}.themes{grid-template-columns:1fr}section{padding:20px}}
+@media (max-width:860px){.layout{grid-template-columns:1fr}nav{position:static}section{padding:20px}}
 @media print{nav{display:none}.layout{grid-template-columns:1fr}.hero{padding:24px}}
 </style>
 </head>
@@ -99,10 +94,10 @@ details[open] summary{margin-bottom:6px}
   <a href="#first"><span>4</span>כניסה ראשונה</a>
   <a href="#daily"><span>5</span>שימוש יומיומי</a>
   <a href="#chrome"><span>6</span>פתיחת מטלה ב-Chrome</a>
-  <a href="#look"><span>7</span>עיצוב</a>
+  <a href="#look"><span>7</span>בהיר וכהה</a>
   <a href="#widget"><span>8</span>ווידג'ט</a>
-  <a href="#courses"><span>9</span>להגשה או תרגול</a>
-  <a href="#auto"><span>10</span>סנכרון אוטומטי</a>
+  <a href="#courses"><span>9</span>קורסים: הגשה, תרגול והסתרה</a>
+  <a href="#auto"><span>10</span>הפעלה עם Windows</a>
   <a href="#privacy"><span>11</span>פרטיות</a>
   <a href="#help"><span>12</span>בעיות נפוצות</a>
   <a href="#sheet"><span>13</span>Google Sheets (רשות)</a>
@@ -114,10 +109,10 @@ details[open] summary{margin-bottom:6px}
   <h2><span class="n">1</span>מה זה עושה</h2>
   <p class="lead">האפליקציה נכנסת למודל עם המשתמש שלך, עוברת על כל הקורסים שאתה רשום אליהם, ומוצאת שיעורי בית, דפי תרגילים, מטלות הגשה ובחנים ממוחשבים, כולל מה שמופיע אצלך בציר הזמן של המודל.</p>
   <div class="cards">
-    <div class="c"><div class="e">📚</div><b>הכול ברשימה אחת</b><span>כל הקורסים, עם סינון בלחיצה לפי קורס.</span></div>
-    <div class="c"><div class="e">⏰</div><b>מה דחוף</b><span>ספירה לאחור עד מועד ההגשה, ומה כבר באיחור.</span></div>
-    <div class="c"><div class="e">✅</div><b>סימון בוצע</b><span>מה שעשית יורד לתחתית ומתקפל.</span></div>
-    <div class="c"><div class="e">🪟</div><b>ווידג'ט</b><span>לוח קטן על שולחן העבודה עם המשימות שבחרת והקרובות.</span></div>
+    <div class="c"><b>הכול ברשימה אחת</b><span>כל הקורסים, עם סינון בלחיצה לפי קורס.</span></div>
+    <div class="c"><b>מה דחוף</b><span>ספירה לאחור עד מועד ההגשה, ומה כבר באיחור.</span></div>
+    <div class="c"><b>סימון בוצע</b><span>מה שעשית יורד לתחתית ומתקפל.</span></div>
+    <div class="c"><b>ווידג'ט</b><span>לוח קטן על שולחן העבודה עם המשימות שבחרת והקרובות.</span></div>
   </div>
 </section>
 
@@ -132,7 +127,7 @@ details[open] summary{margin-bottom:6px}
     <li>לוחצים עליו פעמיים. בפעם הראשונה Windows כנראה יציג אזהרה כחולה. ההסבר בסעיף הבא.</li>
     <li>נפתח חלון האפליקציה. ממשיכים ל<a href="#first">כניסה הראשונה</a>.</li>
   </ol>
-  <div class="note tip"><span class="i">💡</span><p>לא מזיזים את הקובץ אחרי שמפעילים סנכרון אוטומטי או פתיחה של הווידג'ט עם Windows. אם הזזת, מכבים ומדליקים את האפשרויות האלה בהגדרות.</p></div>
+  <div class="note tip"><span class="i">💡</span><p>לא מזיזים את הקובץ אחרי שמפעילים סנכרון אוטומטי. אם הזזת, מכבים ומדליקים אותו בהגדרות. ההפעלה עם Windows מתעדכנת לבד בפעם הבאה שפותחים את האפליקציה.</p></div>
   <details>
     <summary>אין לך exe, יש לך תיקייה עם קבצי קוד? כך בונים אותו</summary>
     <ol class="steps">
@@ -172,9 +167,10 @@ details[open] summary{margin-bottom:6px}
 <section id="first">
   <h2><span class="n">4</span>כניסה ראשונה</h2>
   <ol class="steps">
-    <li>בחלון האפליקציה לוחצים <span class="btnlike">פתיחת ההגדרות</span>, או על גלגל השיניים למעלה.</li>
+    <li>בחלון האפליקציה לוחצים <span class="btnlike">התחברות למודל</span>, או על גלגל השיניים למעלה.</li>
     <li>בלשונית <b>חשבון</b> מכניסים את שם המשתמש והסיסמה של המודל, אותם פרטים שבהם נכנסים לאתר.</li>
-    <li>לוחצים <span class="btnlike">שמירה</span>. הסנכרון הראשון מתחיל לבד ולוקח בערך דקה, תלוי בכמות הקורסים.</li>
+    <li>לוחצים <span class="btnlike">שמירה והתחברות</span>. הסנכרון הראשון מתחיל לבד ולוקח בערך דקה, תלוי בכמות הקורסים.</li>
+    <li>רוצים שהאפליקציה תעלה לבד כשנכנסים למחשב? בהגדרות, לשונית <b>כללי</b>, מדליקים <b>הפעלה עם Windows</b> (פרטים ב<a href="#auto">סעיף 10</a>).</li>
   </ol>
   <div class="note ok"><span class="i">🔒</span><p>הסיסמה נשמרת רק במחשב שלך, במנהל האישורים של Windows, ונשלחת רק לאתר המודל.</p></div>
 </section>
@@ -194,39 +190,37 @@ details[open] summary{margin-bottom:6px}
     <li><b>סימון בוצע:</b> לוחצים על העיגול משמאל לשם. המשימה עוברת לרשימה "בוצעו" המקופלת בתחתית. לחיצה נוספת מחזירה אותה.</li>
     <li><b>חיפוש:</b> מקלידים חלק משם המשימה או הקורס.</li>
     <li><b>סנכרון:</b> הכפתור למעלה מביא את המצב העדכני מהמודל.</li>
-    <li><b>משימה שעוד לא נפתחה:</b> כשמרצה מתזמן משימה במודל לתאריך עתידי, היא מופיעה כבר עכשיו עם תג סגול <b>"נפתח ב-"</b> והתאריך והשעה שבהם תהיה זמינה. משימות כאלה מופיעות אחרי המשימות הפתוחות.</li>
+    <li><b>משימה שעוד לא נפתחה:</b> כשמרצה מתזמן משימה במודל לתאריך עתידי, היא מופיעה כבר עכשיו עם התווית <b>"נפתחת"</b> והתאריך והשעה שבהם תהיה זמינה. משימות כאלה מופיעות אחרי המשימות הפתוחות.</li>
     <li><b>⭐ להציג בווידג'ט:</b> הכוכב ליד משימה קובע שהיא תופיע תמיד בראש הווידג'ט. לחיצה נוספת מורידה אותה.</li>
+    <li><b>שינויים במודל:</b> אם מאז הסנכרון הקודם נוספה משימה, מועד ההגשה זז או השם השתנה, מופיע למעלה פס כחול שאומר מה השתנה, והמשימות האלה מסומנות בתווית כמו "מועד ההגשה השתנה" (מעבר עם העכבר מראה את המועד הקודם). <b>להציג רק אותן</b> מסנן את הרשימה, ו<b>ראיתי</b> מסיר את הסימון. כשהסנכרון רץ ברקע ומשהו השתנה, קופצת גם התראה של Windows.</li>
+    <li><b>רשימה או טבלה:</b> ליד המיון בוחרים <b>רשימה | טבלה</b>. בטבלה לוחצים על כותרת עמודה כדי למיין לפיה.</li>
   </ul>
   <h3>הוספת מטלה ידנית</h3>
-  <p>יש דברים שלא מופיעים במודל, כמו חזרה על הרצאה או דף שהמרצה חילק בכיתה. לוחצים <span class="btnlike">+ הוספת מטלה</span> ליד החיפוש וממלאים:</p>
+  <p>יש דברים שלא מופיעים במודל, כמו חזרה על הרצאה או דף שהמרצה חילק בכיתה. לוחצים <span class="btnlike">+ מטלה חדשה</span> ליד החיפוש וממלאים:</p>
   <ul>
-    <li><b>מה צריך לעשות</b> (חובה), <b>קורס</b> (מהרשימה או שם חדש), <b>תאריך יעד ושעה</b> (לא חובה), והאם זה <b>להגשה</b>.</li>
-    <li><b>קישור</b> (לא חובה): קישור למודל נפתח ב-Chrome עם כניסה אוטומטית, וכל קישור אחר נפתח בדפדפן הרגיל.</li>
+    <li><b>מה צריך לעשות</b> (חובה), <b>קורס</b> (מהרשימה או שם חדש), <b>תאריך יעד</b> (לא חובה), והאם זה <b>להגשה</b>.</li>
+    <li><b>תזכורת</b> (לא חובה): בוחרים יום, ובאותו יום קופצת התראה של Windows עם שם המטלה. ההתראה מופיעה כשהמחשב נדלק או ב-9:00 בבוקר, המוקדם מביניהם. אם המחשב כבוי ב-9:00, היא תופיע כשתדליק אותו.</li>
+    <li><b>קישור</b> (לא חובה): קישור למודל נפתח לפי הבחירה בהגדרות (בדרך כלל ב-Chrome עם כניסה אוטומטית), וכל קישור אחר נפתח בדפדפן הרגיל.</li>
     <li>אפשר לסמן מיד <b>להציג בווידג'ט</b>.</li>
   </ul>
-  <p>מטלה ידנית מסומנת בתג "הוספת ידנית", לא נמחקת בסנכרון, ונשמרת רק במחשב הזה (היא לא נשלחת לגיליון). העיפרון בכרטיס פותח עריכה, ושם יש גם מחיקה.</p>
+  <p>מטלה ידנית מסומנת "נוספה ידנית", לא נמחקת בסנכרון, ונשמרת רק במחשב הזה (היא לא נשלחת לגיליון). העיפרון בכרטיס פותח עריכה, ושם יש גם מחיקה.</p>
 </section>
 
 <section id="chrome">
   <h2><span class="n">6</span>פתיחת מטלה ב-Chrome, כשאתה כבר מחובר</h2>
-  <p class="lead">לוחצים על שם של משימה, והיא נפתחת ב-Chrome ישר בדף שלה במודל, בלי להקליד סיסמה.</p>
+  <p class="lead">כשבוחרים ב-Chrome (ברירת המחדל של האפליקציה), לוחצים על שם של משימה והיא נפתחת ישר בדף שלה במודל, בלי להקליד סיסמה.</p>
   <ol class="steps">
     <li>בפעם הראשונה נפתח חלון Chrome חדש. ייתכן ש-Chrome יציג מסך פתיחה. אפשר לדלג עליו.</li>
     <li>מופיע לרגע "מתחבר למודל ופותח את המשימה..." ואז דף המשימה.</li>
     <li>בפעמים הבאות המשימה נפתחת בלשונית חדשה באותו חלון.</li>
   </ol>
-  <div class="note tip"><span class="i">💡</span><p>החלון הזה הוא פרופיל Chrome נפרד ששמור לאפליקציה, ולכן אין בו את הסימניות שלך. ככה הדפדפן הרגיל שלך לא נוגע בכלל. אם Chrome לא מותקן, או שמכבים את האפשרות בהגדרות (לשונית <b>סנכרון ודפדפן</b>), המשימה נפתחת בדפדפן הרגיל ומתחברים בו כרגיל.</p></div>
+  <div class="note tip"><span class="i">💡</span><p>החלון הזה הוא פרופיל Chrome נפרד ששמור לאפליקציה, ולכן אין בו את הסימניות שלך. ככה הדפדפן הרגיל שלך לא נוגע בכלל. אם Chrome לא מותקן, או שבוחרים ב<b>דפדפן ברירת המחדל</b> בהגדרות, לשונית <b>כללי</b>, תחת <b>איפה לפתוח מטלות</b>, המשימה נפתחת בו ומתחברים כרגיל.</p></div>
 </section>
 
 <section id="look">
-  <h2><span class="n">7</span>עיצוב</h2>
-  <p class="lead">בהגדרות, לשונית <b>עיצוב</b>, בוחרים אחד משלושה סגנונות, ולכל אחד מצב בהיר וכהה. ברירת המחדל היא זכוכית.</p>
-  <div class="themes">
-    <div class="th"><div class="pv" style="background:#f5f6f8"><i style="top:12px;width:40%;background:#2f6bff"></i><i style="top:36px;background:#fff;border:1px solid #e4e7ec"></i><i style="top:58px;width:70%;background:#fff;border:1px solid #e4e7ec"></i></div><div><b>נקי</b><br>שקט וחד, כרטיסים לבנים.</div></div>
-    <div class="th"><div class="pv" style="background:linear-gradient(135deg,#9fd8ff,#ffc6e0,#b9f3d6)"><i style="top:12px;width:40%;background:#0b72e7"></i><i style="top:36px;background:rgba(255,255,255,.6)"></i><i style="top:58px;width:70%;background:rgba(255,255,255,.6)"></i></div><div><b>זכוכית</b><br>רקע צבעוני וכרטיסים שקופים.</div></div>
-    <div class="th"><div class="pv" style="background:#fff8ef"><i style="top:12px;width:40%;background:#ff5a36"></i><i style="top:36px;background:#fff;border:2px solid #1b1b1f"></i><i style="top:58px;width:70%;background:#fff;border:2px solid #1b1b1f"></i></div><div><b>נועז</b><br>צבעים חזקים וקווים עבים.</div></div>
-  </div>
-  <p>כברירת מחדל האפליקציה והווידג'ט עוקבים אחרי Windows: כשמעבירים את Windows לכהה או לבהיר (הגדרות ← התאמה אישית ← צבעים), הם מתחלפים יחד. הכפתור עם הירח למעלה מחליף ידנית, ולחיצה נוספת עליו מחזירה למעקב אחרי Windows.</p>
+  <h2><span class="n">7</span>בהיר וכהה</h2>
+  <p class="lead">כברירת מחדל האפליקציה והווידג'ט עוקבים אחרי Windows: כשמעבירים את Windows לכהה או לבהיר (הגדרות ← התאמה אישית ← צבעים), הם מתחלפים יחד.</p>
+  <p>הכפתור עם הירח למעלה מחליף ידנית, ולחיצה נוספת עליו מחזירה למעקב אחרי Windows. אפשר לבחור גם בהגדרות, לשונית <b>כללי</b>, תחת <b>מראה</b>.</p>
 </section>
 
 <section id="widget">
@@ -239,23 +233,23 @@ details[open] summary{margin-bottom:6px}
   <ol class="steps">
     <li>באפליקציה לוחצים <span class="btnlike">ווידג'ט</span> למעלה.</li>
     <li><b>הזזה:</b> גוררים מהכותרת. המקום נשמר. הגובה מתאים את עצמו למספר המשימות, ואת הרוחב קובעים בהגדרות.</li>
-    <li>לחיצה על שם משימה פותחת אותה ב-Chrome. לחיצה על העיגול מסמנת אותה כבוצעה. ⭐ ליד משימה אומר שבחרת אותה.</li>
+    <li>לחיצה על שם משימה פותחת אותה בדפדפן. לחיצה על העיגול מסמנת אותה כבוצעה. ⭐ ליד משימה אומר שבחרת אותה.</li>
     <li>הנעץ בכותרת משאיר את הווידג'ט מעל כל החלונות. בלי הנעץ הוא נשאר על שולחן העבודה ולא מסתיר שום חלון. ה-X סוגר אותו.</li>
     <li>אם הווידג'ט מוסתר מאחורי חלונות, לוחצים שוב <span class="btnlike">ווידג'ט</span> באפליקציה והוא יקפוץ קדימה לרגע, או ממזערים את החלונות (Windows+D).</li>
   </ol>
   <h3>אילו משימות יופיעו</h3>
   <ul>
     <li>קודם המשימות שסימנת בכוכב ⭐ ברשימה באפליקציה.</li>
-    <li>אחריהן, אם <b>"להשלים עם המשימות הקרובות"</b> מסומן, מתווספות המשימות הקרובות עד המספר שבחרת. אפשר להגביל את ההשלמה לקורסים מסוימים או רק למשימות להגשה.</li>
+    <li>אחריהן, אם <b>"להציג גם משימות קרובות"</b> דלוק, מתווספות המשימות הקרובות עד המספר שבחרת. אפשר להגביל את ההשלמה לקורסים מסוימים או רק למשימות להגשה.</li>
     <li>כשההשלמה כבויה, הווידג'ט מראה רק את המשימות עם הכוכב.</li>
   </ul>
   <h3>התאמה אישית</h3>
-  <p>בהגדרות, לשונית <b>ווידג'ט</b>: כמה משימות להציג, מאילו קורסים, רוחב, גודל טקסט, תמיד מעל החלונות, ופתיחה אוטומטית בכל כניסה ל-Windows. הווידג'ט משתמש באותו עיצוב שבחרת לאפליקציה.</p>
+  <p>בהגדרות, לשונית <b>ווידג'ט</b>: כמה משימות להציג, מאילו קורסים, רוחב, גודל טקסט ותמיד מעל החלונות. כדי שהווידג'ט ייפתח לבד בכל כניסה למחשב, מדליקים <b>הפעלה עם Windows</b> בלשונית <b>כללי</b> (<a href="#auto">סעיף 10</a>).</p>
   <div class="note tip"><span class="i">💡</span><p>זה לא חלק מלוח הווידג'טים של Windows 11 (זה שנפתח מהשורה התחתונה), אלא חלון קטן משלו על שולחן העבודה. Microsoft לא מאפשרת להכניס לשם אפליקציה כזו בלי התקנה מה-Store.</p></div>
 </section>
 
 <section id="courses">
-  <h2><span class="n">9</span>להגשה או תרגול</h2>
+  <h2><span class="n">9</span>קורסים: להגשה, תרגול והסתרה</h2>
   <p class="lead">כברירת מחדל, מטלות הגשה ובחנים ממוחשבים של המודל מסומנים להגשה. דפי עבודה וקבצים מסומנים תרגול.</p>
   <p>אם בקורס מסוים הכול לתרגול (או הכול להגשה), משנים זאת בהגדרות, לשונית <b>קורסים</b>:</p>
   <ul>
@@ -263,12 +257,24 @@ details[open] summary{margin-bottom:6px}
     <li><b>הכול להגשה:</b> כל מה שבקורס מסומן להגשה.</li>
     <li><b>הכול תרגול:</b> שום דבר בקורס לא מסומן להגשה.</li>
   </ul>
+  <h3>הסתרת קורס</h3>
+  <p>קורס שאתה לא לומד בפועל, או שכבר סיימת: באותה לשונית מכבים לו את <b>להציג</b>. המשימות שלו נעלמות מהרשימה, מהווידג'ט ומההתראות. מדליקים שוב כדי להחזיר אותו.</p>
   <p>הקורסים מופיעים שם אחרי הסנכרון הראשון.</p>
 </section>
 
 <section id="auto">
-  <h2><span class="n">10</span>סנכרון אוטומטי</h2>
-  <p>בהגדרות, לשונית <b>סנכרון ודפדפן</b>, מסמנים "לסנכרן כל 3 שעות". מאותו רגע הרשימה מתעדכנת ברקע כל 3 שעות כשהמחשב דולק, וגם בכל כניסה ל-Windows, גם כשהאפליקציה סגורה.</p>
+  <h2><span class="n">10</span>הפעלה עם Windows וסנכרון אוטומטי</h2>
+  <p class="lead">שתי האפשרויות נמצאות בהגדרות, לשונית <b>כללי</b>.</p>
+  <h3>הפעלה עם Windows</h3>
+  <p>כשהיא דולקת, בכל כניסה למחשב האפליקציה עולה לבד, מחכה שהאינטרנט יתחבר ומסנכרנת ברקע. בוחרים מה ייפתח:</p>
+  <ul>
+    <li><b>הווידג'ט</b>: הלוח הקטן על שולחן העבודה (ברירת המחדל).</li>
+    <li><b>החלון הזה</b>: חלון האפליקציה המלא.</li>
+    <li><b>כלום, רק סנכרון</b>: שום חלון לא נפתח, והרשימה מוכנה כשפותחים את האפליקציה.</li>
+  </ul>
+  <p>ב-Windows האפשרות מופיעה גם בהגדרות ← אפליקציות ← אתחול. אם מכבים אותה שם, Windows לא מאפשר לאפליקציה להדליק אותה שוב בעצמה, וצריך להדליק אותה שוב באותו מקום.</p>
+  <h3>סנכרון אוטומטי</h3>
+  <p>כשהוא דולק, הרשימה מתעדכנת ברקע כל 3 שעות כשהמחשב דולק, גם כשהאפליקציה סגורה. שום חלון לא נפתח בזמן הסנכרון.</p>
   <div class="note tip"><span class="i">💡</span><p>מחשב כבוי או במצב שינה לא מסנכרן. הסנכרון הבא יקרה כשתדליק אותו.</p></div>
 </section>
 
@@ -292,7 +298,7 @@ details[open] summary{margin-bottom:6px}
   <details><summary>משימה חסרה ברשימה</summary>
     <p>האפליקציה מחפשת מילים כמו "שיעורי בית", "תרגיל בית", "דף תרגילים", "תרגול עצמי" ו-"homework", וגם כל מטלת הגשה ובוחן ממוחשב. אם מרצה קרא לקובץ בשם אחר, הוא עלול לא להופיע. מסנכרנים שוב אחרי שהמרצה מעלה משהו חדש.</p></details>
   <details><summary>לחיצה על משימה פותחת את דף הכניסה של המודל</summary>
-    <p>ההתחברות האוטומטית לא הצליחה הפעם. מתחברים בדף שנפתח, או סוגרים את חלון ה-Chrome של האפליקציה ומנסים שוב. אם זה חוזר, מכבים את "לפתוח מטלות ב-Chrome כשאני כבר מחובר" בהגדרות.</p></details>
+    <p>אם בחרת בדפדפן ברירת המחדל, זה תקין: מתחברים בדף שנפתח. אם בחרת ב-Chrome, ההתחברות האוטומטית לא הצליחה הפעם. מתחברים בדף שנפתח, או סוגרים את חלון ה-Chrome של האפליקציה ומנסים שוב. אם זה חוזר, עוברים ל<b>דפדפן ברירת המחדל</b> בהגדרות, לשונית <b>כללי</b>, תחת <b>איפה לפתוח מטלות</b>.</p></details>
   <details><summary>הווידג'ט לא נפתח</summary>
     <p>לוחצים שוב על <span class="btnlike">ווידג'ט</span>. אם הוא כבר פתוח, הוא יקפוץ קדימה. במחשבים ישנים ייתכן שחסר רכיב של Microsoft בשם WebView2. במקרה כזה הווידג'ט נפתח כחלון Chrome קטן.</p></details>
   <details><summary>האפליקציה נסגרה לבד</summary>
@@ -316,7 +322,7 @@ details[open] summary{margin-bottom:6px}
       <li>מוחקים את מה שכתוב שם ומדביקים את כל התוכן של הקובץ <code>Code.gs</code> מהתיקייה. שומרים.</li>
       <li><b>פריסה ← פריסה חדשה ← אפליקציית אינטרנט</b>. "הפעלה בתור": אני. "גישה": כל אחד. לוחצים פריסה, מאשרים את בקשת הגישה של Google, ומעתיקים את הכתובת שמסתיימת ב-<code>/exec</code>.</li>
       <li>חוזרים לגיליון ומרעננים את הדף. בתפריט החדש <b>מודל</b> בוחרים <b>חיבור הלפטופ (כתובת וקוד)</b> ומעתיקים את קוד החיבור.</li>
-      <li>באפליקציה, לשונית <b>סנכרון ודפדפן</b>, מדביקים את הכתובת ואת הקוד ושומרים.</li>
+      <li>באפליקציה, לשונית <b>מתקדם</b>, מדביקים את הכתובת ואת הקוד ושומרים.</li>
     </ol>
     <p>סימון "בוצע" בגיליון עובר לאפליקציה בסנכרון הבא, וסימון באפליקציה עובר לגיליון מיד.</p>
   </details>
