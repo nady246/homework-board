@@ -9,9 +9,9 @@
 
 </div>
 
-[![Demo video, 20 seconds](docs/demo-poster.jpg)](../../releases/download/demo-video/homework-demo.mp4)
+https://github.com/user-attachments/assets/285f8583-d434-4c6a-9b1e-b056e924b1de
 
-*Click the picture for a 20-second demo. The assignments in it are made up. | לחיצה על התמונה פותחת סרטון הדגמה. המטלות בו מומצאות.*
+*A 20-second demo. The assignments in it are made up. | סרטון הדגמה של 20 שניות. המטלות בו מומצאות.*
 
 [English](#english) | [עברית](#עברית)
 
