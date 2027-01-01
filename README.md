@@ -11,7 +11,9 @@
 
 ![A 20-second demo of Homework Board](docs/demo.webp)
 
-*A 20-second demo. The assignments in it are made up. | סרטון הדגמה של 20 שניות. המטלות בו מומצאות.*
+*A 20-second demo. The assignments in it are made up.*
+
+<p dir="rtl"><em>סרטון הדגמה של 20 שניות. המטלות בו מומצאות.</em></p>
 
 [English](#english) | [עברית](#עברית)
 
