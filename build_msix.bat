@@ -65,7 +65,7 @@ if exist MoodleHomework.msix del MoodleHomework.msix
 if errorlevel 1 goto fail
 echo.
 echo Done: MoodleHomework.msix is in this folder.
-echo To try it on this computer first, run test_msix.bat. To publish, upload it in Partner Center (see store-guide.html).
+echo To try it on this computer first, run test_msix.bat. To publish, upload it in Partner Center.
 pause
 exit /b 0
 

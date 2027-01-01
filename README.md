@@ -9,7 +9,7 @@
 
 </div>
 
-https://github.com/user-attachments/assets/285f8583-d434-4c6a-9b1e-b056e924b1de
+[![Play the 20-second demo of Homework Board](docs/demo-poster.jpg)](../../releases/download/demo-video/homework-demo.mp4)
 
 *A 20-second demo. The assignments in it are made up. | סרטון הדגמה של 20 שניות. המטלות בו מומצאות.*
 
@@ -51,7 +51,6 @@ https://github.com/user-attachments/assets/285f8583-d434-4c6a-9b1e-b056e924b1de
 - `Code.gs`: the Google Apps Script for the optional sheet sync.
 - `msix/`: the Store package manifest, its logos, and the script that fills in the manifest.
 - `build_exe.bat`, `build_msix.bat`, `test_msix.bat`: the build and test-install scripts.
-- `friend/`: an installer for sharing the single-file version outside the Store.
 
 ### Build steps
 
@@ -113,7 +112,6 @@ The code is source-available, not open source in the usual sense. Third-party co
 - `Code.gs`: הסקריפט של Google Apps Script לסנכרון לגיליון (רשות).
 - `msix/`: המניפסט של חבילת החנות, הלוגואים שלה והסקריפט שממלא את המניפסט.
 - `build_exe.bat`, `build_msix.bat`, `test_msix.bat`: סקריפטים לבנייה ולהתקנת ניסיון.
-- `friend/`: מתקין לשיתוף גרסת הקובץ היחיד מחוץ לחנות.
 
 ### שלבי הבנייה
 
