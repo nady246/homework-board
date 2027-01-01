@@ -25,7 +25,6 @@
 
 - **Install:** [Microsoft Store](https://apps.microsoft.com/detail/9PN7DCBZM9XM) (free, available in Israel)
 - **Privacy:** [privacy policy and terms of use](https://sites.google.com/view/homeworkboard)
-- **Support:** through GitHub
 
 ### What it does
 
@@ -88,7 +87,6 @@ The code is source-available, not open source in the usual sense. Third-party co
 
 - **להתקנה:** [לוח שיעורי בית ב-Microsoft Store](https://apps.microsoft.com/detail/9PN7DCBZM9XM) (חינם, זמין בישראל)
 - **פרטיות:** [מדיניות הפרטיות ותנאי השימוש](https://sites.google.com/view/homeworkboard)
-- **תמיכה:** through GitHub
 
 ### מה האפליקציה עושה
 
